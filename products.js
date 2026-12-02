@@ -1,6 +1,6 @@
 // Wygenerowane przez build_products.py – nie edytuj ręcznie.
 window.PRODUKTY = {
- "wygenerowano": "2026-11-16",
+ "wygenerowano": "2026-12-02",
  "zrodla": [
   "/Volumes/TWARDY ZEW/SP/Archiwum/POLYMEM/PolyMem EAN kody/R-071A,R36 FMC Product Master Data Sheet.xlsx",
   "/Volumes/TWARDY ZEW/SP/CUREA/Cennik 2026.xlsx",
@@ -209,7 +209,9 @@ window.PRODUKTY = {
    "sprzedawany": true,
    "wym_cm": "10 x 20 cm",
    "kody": {
-    "opakowanie": [],
+    "opakowanie": [
+     "4260223630033"
+    ],
     "sztuka": [
      "4260223630248"
     ],
@@ -227,7 +229,9 @@ window.PRODUKTY = {
    "sprzedawany": true,
    "wym_cm": "10 x 30 cm",
    "kody": {
-    "opakowanie": [],
+    "opakowanie": [
+     "04260223630057"
+    ],
     "sztuka": [
      "4260223630262"
     ],
@@ -263,7 +267,9 @@ window.PRODUKTY = {
    "sprzedawany": true,
    "wym_cm": "20 x 20 cm",
    "kody": {
-    "opakowanie": [],
+    "opakowanie": [
+     "04260223630040"
+    ],
     "sztuka": [
      "4260223630255"
     ],
@@ -330,7 +336,9 @@ window.PRODUKTY = {
    "wym_cm": "",
    "kody": {
     "opakowanie": [],
-    "sztuka": [],
+    "sztuka": [
+     "04260223631184"
+    ],
     "karton": []
    }
   },
@@ -393,7 +401,9 @@ window.PRODUKTY = {
    "sprzedawany": true,
    "wym_cm": "",
    "kody": {
-    "opakowanie": [],
+    "opakowanie": [
+     "96125734776841"
+    ],
     "sztuka": [],
     "karton": []
    }
@@ -1943,7 +1953,9 @@ window.PRODUKTY = {
    "wym_cm": "",
    "kody": {
     "opakowanie": [],
-    "sztuka": [],
+    "sztuka": [
+     "4779036660170"
+    ],
     "karton": []
    }
   },
@@ -4021,6 +4033,12 @@ window.PRODUKTY = {
     "poziom": "sztuka"
    }
   ],
+  "4260223630033": [
+   {
+    "sku": "P1-100200-10",
+    "poziom": "opakowanie"
+   }
+  ],
   "4260223630248": [
    {
     "sku": "P1-100200-10",
@@ -4033,6 +4051,12 @@ window.PRODUKTY = {
    {
     "sku": "P1-100200-50",
     "poziom": "sztuka"
+   }
+  ],
+  "4260223630057": [
+   {
+    "sku": "P1-100300-10",
+    "poziom": "opakowanie"
    }
   ],
   "4260223630262": [
@@ -4063,6 +4087,12 @@ window.PRODUKTY = {
     "poziom": "sztuka"
    }
   ],
+  "4260223630040": [
+   {
+    "sku": "P1-200200-10",
+    "poziom": "opakowanie"
+   }
+  ],
   "4260223630255": [
    {
     "sku": "P1-200200-10",
@@ -4075,6 +4105,18 @@ window.PRODUKTY = {
    {
     "sku": "P1-200200-50",
     "poziom": "sztuka"
+   }
+  ],
+  "4260223631184": [
+   {
+    "sku": "C1DUO-100100-1",
+    "poziom": "sztuka"
+   }
+  ],
+  "96125734776841": [
+   {
+    "sku": "P1B-160160-10",
+    "poziom": "opakowanie"
    }
   ],
   "2735471314001": [
@@ -5407,6 +5449,12 @@ window.PRODUKTY = {
    {
     "sku": "5733",
     "poziom": "karton"
+   }
+  ],
+  "4779036660170": [
+   {
+    "sku": "Vizoovet-Protect-butelka-10ml",
+    "poziom": "sztuka"
    }
   ],
   "20735471002300": [
