@@ -98,6 +98,11 @@ nazwisko + miasto (instytucja bez osoby: nazwa firmy + miasto). Dzień listy = d
 i dni wolne → najbliższy dzień roboczy, jak w `allegro.py`). Plik obejmuje 7 dni wstecz i 7 naprzód; domyślnie
 otwiera się dziś albo najbliższy dzień z listami.
 
+**CSV dnia (od v9):** „CSV: wszystkie listy dnia (1 plik)” zapisuje `pack_<dzień>_zestawienie.csv` – wszystkie
+zamówienia dnia jedno pod drugim: wiersz `ZAMÓWIENIE` (lista, źródło, nr, klient, status, postęp, dostawa), pod nim
+wiersze `SKAN` (SKU, nazwa, LOT, EXP, ilość op./szt., zgodność z listą), potem `BRAKUJE` i `BEZ SKU`, pusty wiersz
+i następne zamówienie. „CSV: osobny plik na każdą listę” daje dawny zestaw plików (jeden na listę + zbiorczy).
+
 **Usuwanie list (od v8):** „Usuń stare listy” (dni przed dziś), „Usuń listy dnia …” (wybrany dzień) i „Usuń tę listę
 z narzędzia” (aktywna lista, pod pozycjami; to samo „Usuń sesję” w Więcej). Sesja ze skanami znika, a lista jest
 zapamiętana jako usunięta, więc kolejne pobranie jej nie przywraca (plik z Maca nadal ją zawiera). „Przywróć usunięte”

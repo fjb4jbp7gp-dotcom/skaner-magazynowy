@@ -227,8 +227,9 @@ button.pl.wyl{opacity:.55}
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn primary" id="btnPackWczytaj">Wczytaj pack listy</button>
-      <button class="btn" id="btnPlCsv">CSV: wszystkie listy dnia</button>
+      <button class="btn" id="btnPlCsv">CSV: wszystkie listy dnia (1 plik)</button>
     </div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="btnPlCsvOsobno">CSV: osobny plik na każdą listę</button></div>
     <div class="row" id="plUsuwanie" style="margin-top:8px" hidden>
       <button class="btn danger small" id="btnPlUsunStare">Usuń stare listy</button>
       <button class="btn danger small" id="btnPlUsunDzien">Usuń listy dnia</button>
@@ -295,11 +296,11 @@ button.pl.wyl{opacity:.55}
 </nav>
 </div>
 
-<script src="products.js?v=8"></script>
+<script src="products.js?v=9"></script>
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '8';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '9';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -1020,7 +1021,7 @@ function renderPL(){
   $('plKluczBox').hidden = !!ST.pl.klucz && !plPokazKlucz;
   const czas = ST.pl.pobranoMs ? new Date(ST.pl.pobranoMs).toTimeString().slice(0,5) : '';
   $('plStatus').innerHTML = (d ? 'Dane z Maca: '+esc(String(d.wygenerowano||'?').slice(0,16))+(czas ? ' · pobrano '+czas : '') : ST.pl.klucz ? 'Dotknij „Wczytaj pack listy”.' : 'Najpierw wklej klucz, potem „Wczytaj pack listy”.') + (ST.pl.blad ? '<div class="uwaga">Ostatni błąd: '+esc(ST.pl.blad)+'</div>' : '');
-  $('btnPlCsv').disabled = !dzienPL();
+  $('btnPlCsv').disabled = !dzienPL(); $('btnPlCsvOsobno').disabled = !dzienPL();
   const nStare = stareListyPL().length, nUkr = Object.keys(ST.pl.ukryte).length, dzA = dzienPL();
   $('plUsuwanie').hidden = !d && !nStare;
   $('btnPlUsunStare').hidden = !nStare; $('btnPlUsunStare').textContent = 'Usuń stare listy ('+nStare+')';
@@ -1101,6 +1102,35 @@ function wierszePL(s, dzien){
   return out;
 }
 const plikCsv = (nazwa, wiersze) => new File([BOM + H_PL.join(';') + '\n' + wiersze.map(w => w.map(csvCell).join(';')).join('\n') + '\n'], nazwa, {type:'text/csv'});
+// Jeden plik CSV na cały dzień: blok na każde zamówienie (wiersz ZAMÓWIENIE, pod nim SKAN-y, BRAKUJE, BEZ SKU), jedno pod drugim.
+function zestawienieDniaCsv(dz){
+  const W = [], wiersz = a => W.push(a.map(csvCell).join(';'));
+  const listy = dz.listy.map(l => sesjaLubWzor(l, dz.dzien));
+  const komplety = listy.filter(s => stanSesji(s).komplet).length;
+  wiersz(['PACK LISTY DNIA', dz.dzien, etykietaDnia(dz.dzien), 'list: '+listy.length, 'komplet: '+komplety, 'eksport: '+dzisISO()+' '+new Date().toTimeString().slice(0,5)]);
+  wiersz(['(legenda)', 'lista', 'źródło', 'nr zamówienia', 'klient', 'status listy', 'postęp', 'dostawa', 'uwagi']);
+  wiersz([]);
+  listy.forEach((s, nr) => {
+    const st = stanSesji(s), m = s.pl || {};
+    const szt = s.pack.length && s.pack.every(l => l.jedn==='szt');
+    wiersz(['ZAMÓWIENIE', s.nazwa, m.zrodlo||'', m.nr||'', m.klient + (m.nick ? ' ('+m.nick+')' : ''), statusListy(s, st), 'wydano '+st.jest+'/'+st.suma+(szt ? ' szt.' : ' op.'), m.dostawa||'', (m.flagi||[]).join('; ')]);
+    wiersz(['', 'lp', 'sku', 'nazwa', 'lot', 'exp', 'ilosc_op', 'ilosc_szt', 'zgodnosc']);
+    const gr = grupuj(s.skany);
+    gr.forEach((g, i) => { const l = s.pack.find(x => pasuje(x, g)); const ile = l ? licz(l, s) : 0;
+      const zg = !l ? 'poza listą' : ile > l.ilosc ? 'za dużo' : ile===l.ilosc ? 'ok' : 'brakuje';
+      wiersz(['SKAN', i+1, g.sku, g.nazwa, g.lot, g.exp, g.poziom==='sztuka' ? '' : g.ilosc, sztuk(g), zg]); });
+    if(!gr.length) wiersz(['SKAN', '', '', '(brak skanów)']);
+    st.lin.forEach(({l, ile}) => {
+      if(!l.sku) wiersz(['BEZ SKU', '', '', l.nazwa_zam || l.nazwa, '', '', '', '', 'zamówiono '+l.ilosc+' '+jedn(l)]);
+      else if(ile < l.ilosc) wiersz(['BRAKUJE', '', l.sku, l.nazwa, l.lot||'', l.exp||'', l.jedn==='szt' ? '' : l.ilosc - ile, l.jedn==='szt' ? l.ilosc - ile : '', 'zamówiono '+l.ilosc+', wydano '+ile+' '+jedn(l)]); });
+    if(nr < listy.length - 1) wiersz([]);
+  });
+  return BOM + W.join('\n') + '\n';
+}
+async function zestawienieDniaPL(){
+  const dz = dzienPL(); if(!dz) return toast('Najpierw wczytaj pack listy');
+  await zapiszPlik('pack_'+dz.dzien+'_zestawienie.csv', zestawienieDniaCsv(dz));
+}
 async function eksportDniaPL(){
   const dz = dzienPL(); if(!dz) return toast('Najpierw wczytaj pack listy');
   const pliki = [], wsz = [], uzyte = {};
@@ -1337,7 +1367,8 @@ function bind(){
   $('btnCofnij').onclick = () => { const s=S(); if(pending){ pending=null; render(); return; } const r = s.skany.pop(); if(r){ save(); toast('Cofnięto: '+r.nazwa); } render(); };
   $('btnSesja').onclick = () => ST.pl.dane ? otworzListy() : pokaz('wiecej');
   $('btnPackWczytaj').onclick = () => pobierzPL(false);
-  $('btnPlCsv').onclick = eksportDniaPL;
+  $('btnPlCsv').onclick = zestawienieDniaPL;
+  $('btnPlCsvOsobno').onclick = eksportDniaPL;
   $('btnPlWklej').onclick = async () => { try{ const t = await navigator.clipboard.readText(); if(kluczZTekstu(t)){ plPokazKlucz = false; ustawKlucz(t); } else { $('plKlucz').value = ''; toast('W schowku nie ma klucza pack list'); } }catch(e){ toast('Brak dostępu do schowka – przytrzymaj pole i wybierz „Wklej”'); } };
   $('btnPlKluczOk').onclick = () => { if(ustawKlucz($('plKlucz').value)){ $('plKlucz').value = ''; plPokazKlucz = false; render(); } };
   $('btnPlZmienKlucz').onclick = () => { plPokazKlucz = !plPokazKlucz; render(); };
@@ -1369,7 +1400,7 @@ function bind(){
   document.addEventListener('keydown', e => { if(e.key==='Escape') zamknijModal(); });
 }
 window.SKANER = {parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
-  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending};
+  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending};
 init(); initDekoder(); bind(); render(); ustawWidze('');
 if(/^#klucz=/.test(location.hash)){ const k = decodeURIComponent(location.hash.slice(7)); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} ustawKlucz('SPKLUCZ:'+k.replace(/^SPKLUCZ:/,'')); }
 else if(ST.pl.klucz && Date.now() - (ST.pl.pobranoMs||0) > 10*60*1000) pobierzPL(true);
