@@ -98,6 +98,11 @@ nazwisko + miasto (instytucja bez osoby: nazwa firmy + miasto). Dzień listy = d
 i dni wolne → najbliższy dzień roboczy, jak w `allegro.py`). Plik obejmuje 7 dni wstecz i 7 naprzód; domyślnie
 otwiera się dziś albo najbliższy dzień z listami.
 
+**Skany wszystkich list dnia (od v10):** Więcej → Eksport sesji → wybierz dzień → „CSV: skany wszystkich list
+dnia” zapisuje `skany_<dzień>_wszystkie_listy.csv`: blok na każdą listę/sesję ze skanami (wiersz `ZAMÓWIENIE` – lista,
+źródło, nr, klient, status, postęp, liczba skanów; pod nim wiersze `SKAN` jak w „CSV: skany”), jedno pod drugim.
+Dzień sesji = dzień pack listy, a dla sesji ręcznej dzień jej utworzenia. Czas skanu w czasie lokalnym (w pamięci jest UTC).
+
 **CSV dnia (od v9):** „CSV: wszystkie listy dnia (1 plik)” zapisuje `pack_<dzień>_zestawienie.csv` – wszystkie
 zamówienia dnia jedno pod drugim: wiersz `ZAMÓWIENIE` (lista, źródło, nr, klient, status, postęp, dostawa), pod nim
 wiersze `SKAN` (SKU, nazwa, LOT, EXP, ilość op./szt., zgodność z listą), potem `BRAKUJE` i `BEZ SKU`, pusty wiersz

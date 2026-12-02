@@ -261,6 +261,10 @@ button.pl.wyl{opacity:.55}
       <button class="btn primary" id="btnCsvSkany">CSV: skany</button>
       <button class="btn" id="btnCsvPodsum">CSV: podsumowanie</button>
     </div>
+    <div class="row" style="margin-top:8px;align-items:center">
+      <select id="eksDzien" style="flex:0 0 auto;min-height:44px;font:inherit;padding:0 8px;border-radius:10px"></select>
+      <button class="btn primary" id="btnCsvDzien">CSV: skany wszystkich list dnia</button>
+    </div>
     <div class="row" style="margin-top:8px">
       <button class="btn" id="btnKopiujCsv">Kopiuj CSV do schowka</button>
       <button class="btn" id="btnKopiujJson">Kopiuj JSON</button>
@@ -296,11 +300,11 @@ button.pl.wyl{opacity:.55}
 </nav>
 </div>
 
-<script src="products.js?v=9"></script>
+<script src="products.js?v=10"></script>
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '9';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '10';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -877,6 +881,9 @@ function renderPack(){
     else b.onclick = () => prompt2('Ilość ('+jedn(s.pack[i])+')', s.pack[i].ilosc, v => { const n=parseInt(v,10); if(n>0){ s.pack[i].ilosc=n; s.pack[i].recznaIlosc=true; save(); render(); } }); });
 }
 function renderWiecej(){
+  const dni = dniSkanow(), sel = $('eksDzien'), byl = sel.value;
+  sel.innerHTML = dni.length ? dni.map(d => `<option value="${d}">${etykietaDnia(d)}${d===dzisISO() ? ' (dziś)' : ''} · ${sesjeDnia(d).length}</option>`).join('') : '<option value="">brak skanów</option>';
+  if(dni.includes(byl)) sel.value = byl; $('btnCsvDzien').disabled = !dni.length;
   const el = $('sesjeLista');
   el.innerHTML = Object.values(ST.sesje).sort((a,b)=>b.utworzono.localeCompare(a.utworzono)).map(s => `<label style="display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line)"><input type="radio" name="ses" value="${s.id}" ${s.id===ST.aktualna?'checked':''} style="width:20px;height:20px"><span class="grow">${esc(s.nazwa)}<span class="small muted"> · ${s.skany.reduce((a,r)=>a+r.ilosc,0)} opak. · ${esc(s.utworzono.slice(0,16))}</span></span></label>`).join('');
   el.querySelectorAll('input[name=ses]').forEach(r => r.onchange = () => { ST.aktualna = r.value; pending=null; save(); render(); });
@@ -1157,6 +1164,26 @@ function csvSkany(s){
   const h = ['lp','data_czas','sesja','sku','nazwa','marka','poziom','szt_w_opak','ilosc_opak','lot','exp','gtin','zrodlo','kod_surowy'];
   return BOM + h.join(';') + '\n' + s.skany.map((r,i) => [i+1, r.czas, s.nazwa, r.sku, r.nazwa, r.marka, r.poziom, r.szt_w_opak, r.ilosc, r.lot, r.exp, r.gtin, r.zrodlo, r.kod_surowy].map(csvCell).join(';')).join('\n') + '\n';
 }
+// Skany wszystkich list (sesji) jednego dnia w jednym pliku: blok ZAMÓWIENIE, pod nim jego SKAN-y, pusty wiersz, następne.
+const czasLok = c => { const d = new Date(String(c||'').replace(' ','T')+'Z'); if(isNaN(d)) return c||'';   // czas skanu zapisany w UTC
+  const z = n => String(n).padStart(2,'0'); return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds()); };
+const dzienSesji = s => s.pl && s.pl.dzien ? s.pl.dzien : czasLok(s.utworzono).slice(0,10);
+const sesjeDnia = d => Object.values(ST.sesje).filter(s => s.skany.length && dzienSesji(s)===d)
+  .sort((a,b) => czasLok((a.skany[0]||{}).czas).localeCompare(czasLok((b.skany[0]||{}).czas)));
+const dniSkanow = () => [...new Set(Object.values(ST.sesje).filter(s => s.skany.length).map(dzienSesji))].sort().reverse();
+function csvSkanyDnia(d){
+  const W = [], wiersz = a => W.push(a.map(csvCell).join(';')), lista = sesjeDnia(d);
+  wiersz(['SKANY DNIA', d, etykietaDnia(d), 'zamówień: '+lista.length, 'opak.: '+lista.reduce((a,s) => a + s.skany.reduce((b,r) => b + r.ilosc, 0), 0), 'eksport: '+czasLok(teraz())]);
+  wiersz([]);
+  lista.forEach((s, n) => {
+    const m = s.pl || {}, st = s.pack.length ? stanSesji(s) : null;
+    wiersz(['ZAMÓWIENIE', s.nazwa, m.zrodlo||'', m.nr||'', (m.klient||'') + (m.nick ? ' ('+m.nick+')' : ''), st ? statusListy(s, st) : '', st ? 'wydano '+st.jest+'/'+st.suma : '', 'skanów: '+s.skany.length]);
+    wiersz(['', 'lp', 'data_czas', 'sku', 'nazwa', 'poziom', 'szt_w_opak', 'ilosc_opak', 'lot', 'exp', 'gtin', 'zrodlo']);
+    s.skany.forEach((r, i) => wiersz(['SKAN', i+1, czasLok(r.czas), r.sku, r.nazwa, r.poziom, r.szt_w_opak, r.ilosc, r.lot, r.exp, r.gtin, r.zrodlo]));
+    if(n < lista.length - 1) wiersz([]);
+  });
+  return BOM + W.join('\n') + '\n';
+}
 function csvPodsum(s){
   const h = ['sesja','sku','nazwa','lot','exp','ilosc_opak','szt_w_opak','ilosc_szt','pack_lista_ilosc','status'];
   return BOM + h.join(';') + '\n' + grupuj(s.skany).map(g => { const l = s.pack.find(l=>pasuje(l,g)); const ile = l?licz(l):''; const st = !s.pack.length?'':!l?'poza_lista':ile>l.ilosc?'za_duzo':ile===l.ilosc?'ok':'brakuje';
@@ -1382,6 +1409,7 @@ function bind(){
   $('btnPlUsunDzien').onclick = () => { const dz = dzienPL(); if(!dz) return; const ids = listyDniaPL(dz.dzien); confirm2('Usunąć wszystkie listy dnia '+etykietaDnia(dz.dzien)+': '+opisUsuwania(ids)+'?', () => usunListyPL(ids)); };
   $('btnPlPrzywroc').onclick = () => { const n = Object.keys(ST.pl.ukryte).length; confirm2('Przywrócić '+n+' usuniętych list (bez dawnych skanów)?', () => { ST.pl.ukryte = {}; if(!dzienPL() && ST.pl.dane) ST.pl.dzien = domyslnyDzien(ST.pl.dane); save(); render(); toast('Przywrócono listy'); }); };
   $('btnCsvSkany').onclick = () => { const s=S(); zapiszPlik('skany_'+slug(s.nazwa)+'.csv', csvSkany(s)); };
+  $('btnCsvDzien').onclick = () => { const d = $('eksDzien').value; if(!d) return toast('Brak skanów do eksportu'); zapiszPlik('skany_'+d+'_wszystkie_listy.csv', csvSkanyDnia(d)); };
   $('btnCsvPodsum').onclick = () => { const s=S(); zapiszPlik('podsumowanie_'+slug(s.nazwa)+'.csv', csvPodsum(s)); };
   $('btnKopiujCsv').onclick = () => kopiuj(csvSkany(S()));
   $('btnKopiujJson').onclick = () => kopiuj(jsonSesji(S()));
@@ -1400,7 +1428,7 @@ function bind(){
   document.addEventListener('keydown', e => { if(e.key==='Escape') zamknijModal(); });
 }
 window.SKANER = {parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
-  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending};
+  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, csvSkanyDnia, dniSkanow, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending};
 init(); initDekoder(); bind(); render(); ustawWidze('');
 if(/^#klucz=/.test(location.hash)){ const k = decodeURIComponent(location.hash.slice(7)); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} ustawKlucz('SPKLUCZ:'+k.replace(/^SPKLUCZ:/,'')); }
 else if(ST.pl.klucz && Date.now() - (ST.pl.pobranoMs||0) > 10*60*1000) pobierzPL(true);
