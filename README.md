@@ -85,6 +85,13 @@ a dekoder czyta tylko widoczny fragment: szybko w małej skali i dokładnie w po
 Silnik kodów: ZXing C++ w WebAssembly (`zxing-wasm-reader.js` + `zxing_reader.wasm`, wersja 2.2.4, kopia lokalna).
 Poprzedni silnik (zxing-js) nie czytał etykiet PolyMem z kamery; został jako awaryjny (`zxing.min.js`).
 
+## Ekran skanowania (od v11)
+Pod kamerą duże pole „co skanować”: nazwa bieżącej pozycji pack listy i licznik `zeskanowano/zamówiono` (np. 0/4 op.).
+Prawidłowy skan → 1/4; gdy pozycja jest pełna, pole samo przechodzi do następnej niepełnej pozycji. Na czerwono: za dużo,
+produkt spoza listy, lista anulowana/wstrzymana; na zielono: komplet z przyciskiem następnej listy. Niżej lista pozycji
+z postępem i przycisk „Cofnij ostatni skan”. Ręczne wpisanie kodu i wybór z listy produktów są tylko w Więcej → „Ręczne
+dodanie (bez skanu)”; tam też ustawienie „Kartony bez osobnego kodu (Curea)”.
+
 ## Pack listy dnia (od v7)
 Zakładka „Pack lista” → **Wczytaj pack listy**: telefon pobiera `packlisty/packlisty.enc` z repo (API GitHuba, zawsze
 świeży plik) i odszyfrowuje go u siebie. Plik tworzy na Macu `SP AUTOMAT/bin/packlisty_skaner.py eksport` z:

@@ -95,6 +95,31 @@ textarea{min-height:120px;font-family:var(--mono);font-size:14px}
 .stan .pola b{font-family:var(--mono);font-weight:600}
 .stan.lot{border-left-color:var(--warn)}
 .stan.exp{border-left-color:var(--warn)}
+.cel{border-radius:14px;border:3px solid var(--warn);background:var(--warn-soft);color:var(--fg);padding:8px 12px;height:172px;overflow:hidden;display:flex;flex-direction:column;gap:2px}
+.cel.ok{border-color:var(--ok);background:var(--ok-soft)}
+.cel.bad{border-color:var(--bad);background:var(--bad-soft)}
+.cel.neutral{border-color:var(--line);background:var(--panel)}
+.cel .gora{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--muted);min-height:32px}
+.cel .gora .lst{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cel .gora .btn{flex:0 0 auto;min-height:32px;padding:2px 10px;font-size:14px}
+.cel .srodek{flex:1 1 auto;display:flex;gap:10px;align-items:center;min-height:0}
+.cel .co{flex:1 1 auto;min-width:0}
+.cel .co .nz{font-size:22px;line-height:26px;font-weight:800;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.cel .co .dod{font-size:14px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cel .ile{flex:0 0 auto;font-size:52px;line-height:54px;font-weight:900;font-variant-numeric:tabular-nums;text-align:right}
+.cel .ile small{display:block;font-size:15px;line-height:18px;font-weight:700;color:var(--muted)}
+.cel.bad .co .nz,.cel.bad .ile{color:var(--bad)} .cel.ok .co .nz,.cel.ok .ile{color:var(--ok)}
+.cel .btn.duzy{min-height:52px;font-size:19px;width:100%}
+.cel.nowa{animation:celNowa .6s ease-out}
+@keyframes celNowa{0%{transform:scale(.97);box-shadow:0 0 0 6px var(--ok)}100%{transform:none;box-shadow:none}}
+.pozycje{display:flex;flex-direction:column}
+.pozycje .p{display:flex;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:16px}
+.pozycje .p:last-child{border-bottom:0}
+.pozycje .p .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pozycje .p .c{flex:0 0 auto;font-weight:800;font-variant-numeric:tabular-nums}
+.pozycje .p.zrob{opacity:.55} .pozycje .p.zrob .c{color:var(--ok)}
+.pozycje .p.akt{font-weight:800;background:var(--warn-soft);border-radius:8px;padding-left:8px;padding-right:8px}
+.pozycje .p.zle .c{color:var(--bad)}
 .ostatni{display:flex;gap:10px;align-items:center}
 .ostatni>div:nth-child(2){flex:1 1 auto;min-width:0}
 .ostatni .n{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;min-width:56px;text-align:center;background:var(--accent-soft);border-radius:10px;padding:6px 8px}
@@ -182,18 +207,7 @@ button.pl.wyl{opacity:.55}
     <div class="card stan" id="stan"></div>
     <div class="akcje" id="stanAkcje"></div>
   </div>
-  <div class="card">
-    <div class="row">
-      <input type="text" id="reczny" placeholder="Wpisz kod, REF lub nazwę…" autocomplete="off" autocapitalize="characters">
-      <button class="btn" id="btnReczny" style="flex:0 0 auto">OK</button>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <button class="btn" id="btnZListy">Wybierz z listy</button>
-      <button class="btn" id="btnCofnij">Cofnij ostatni</button>
-    </div>
-    <label style="display:flex;gap:10px;align-items:center;min-height:44px;margin-top:6px"><input type="checkbox" id="ustKartony" style="width:22px;height:22px"> Kartony bez osobnego kodu (Curea): każdy skan to karton</label>
-  </div>
-  <div class="card ostatni" id="ostatni"></div>
+  <div class="row"><button class="btn small" id="btnCofnij">Cofnij ostatni skan</button></div>
 </section>
 
 <!-- ===== LISTA ===== -->
@@ -260,7 +274,16 @@ button.pl.wyl{opacity:.55}
   <div class="card"><h2>Sesje (zamówienia)</h2><div id="sesjeLista"></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="btnNowaSesja">Nowa sesja</button><button class="btn" id="btnZmienNazwe">Zmień nazwę</button><button class="btn danger" id="btnUsunSesje">Usuń sesję</button></div>
   </div>
+  <div class="card"><h2>Ręczne dodanie (bez skanu)</h2>
+    <p class="small muted" style="margin:0 0 8px">Gdy kodu nie da się zeskanować. Po wyborze produktu aplikacja wraca do ekranu skanowania (LOT, EXP).</p>
+    <div class="row">
+      <input type="text" id="reczny" placeholder="Wpisz kod, REF lub nazwę…" autocomplete="off" autocapitalize="characters">
+      <button class="btn" id="btnReczny" style="flex:0 0 auto">OK</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="btnZListy">Wybierz z listy produktów</button></div>
+  </div>
   <div class="card"><h2>Ustawienia</h2>
+    <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustKartony" style="width:22px;height:22px"> Kartony bez osobnego kodu (Curea): każdy skan to karton</label>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustAuto" style="width:22px;height:22px"> Ten sam produkt pod rząd: przepisz LOT/EXP z poprzedniego (bez skanowania)</label>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustDzwiek" style="width:22px;height:22px"> Dźwięk przy skanie</label>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustWymagaj" style="width:22px;height:22px"> Wymagaj LOT i EXP (bez „Pomiń”)</label>
@@ -290,7 +313,7 @@ button.pl.wyl{opacity:.55}
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '10';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '11';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -732,7 +755,7 @@ function pokaz(v){ widok=v; ['skan','lista','pack','wiecej'].forEach(x => { $('v
 function render(){
   const s = S();
   $('btnSesja').textContent = s.nazwa; $('ustKartony').checked = !!ST.ust.kartony;
-  renderStan(); renderOstatni(); renderPackAlert();
+  renderStan(); renderPackAlert();
   const n = s.skany.reduce((a,r)=>a+r.ilosc,0); const b=$('badgeLista'); b.hidden = !n; b.textContent = n;
   if(widok==='lista') renderLista();
   if(widok==='pack') renderPack();
@@ -750,6 +773,7 @@ function znaneLoty(sku){ // LOT-y tego produktu: z bieżącej sesji i z pamięci
 function renderStan(){
   const el = $('stan'), ak = $('stanAkcje'); const k = krok();
   el.className = 'card stan ' + (k==='LOT'?'lot':(k==='EXP'||k==='ILOSC')?'exp':'');
+  if(!pending && S().pack.length){ el.className = 'card stan'; el.innerHTML = renderPozycje(); ak.innerHTML = ''; krokOst = ''; return; }
   if(!pending){
     el.innerHTML = `<div class="krok">Gotowy do skanowania${ST.ust.kartony ? ' · kartony Curea' : ''}</div><div class="tytul">Skieruj kamerę na etykietę</div><div class="muted small">PolyMem: etykieta kartonu (CASE) – kod produktu i LOT czytają się razem. Curea: mała naklejka z kwadratowym kodem.</div>`;
     ak.innerHTML = ''; krokOst = ''; return;
@@ -796,32 +820,43 @@ function renderStan(){
   const pm = $('akPomin'); if(pm) pm.onclick = () => { pending.lotPominiety = true; pending.expPominiety = true; dalej(pending.zrodlo); };
   $('akAnuluj').onclick = anuluj; krokOst = k;
 }
-function renderOstatni(){
-  const s = S(); const el = $('ostatni'); const last = s.skany[s.skany.length-1];
-  const n = s.skany.reduce((a,r)=>a+r.ilosc,0);
-  if(!last){ el.innerHTML = `<div class="n">0</div><div><b>Brak skanów w tej sesji</b><div class="small muted">Każde zeskanowane opakowanie = 1 pozycja.</div></div>`; return; }
-  const g = s.skany.filter(r => r.sku===last.sku && r.lot===last.lot && r.exp===last.exp).reduce((a,r)=>a+r.ilosc,0);
-  el.innerHTML = `<div class="n">${n}</div><div style="min-width:0"><b>Ostatni: ${esc(last.nazwa)}</b><div class="small mono muted">LOT ${esc(last.lot||'—')} · EXP ${esc(last.exp||'—')} · ${last.poziom==='karton' ? 'karton '+last.ilosc+' opak. · ' : ''}ten LOT: ${g} opak. · ${esc(last.czas.slice(11))}</div></div><button class="btn small" id="btnPlus1" style="flex:0 0 auto">+1 takie samo</button>`;
-  $('btnPlus1').onclick = () => { const s2 = S(); const r = s2.skany[s2.skany.length-1]; if(!r) return; const kopia = Object.assign({}, r, {id:uid(), czas:teraz(), zrodlo:'recznie', kod_surowy:''}); zapiszRec(kopia); };
-}
+// Bieżąca pozycja = pierwsza niepełna pozycja z SKU (po kolei), potem pozycje bez SKU. Po wypełnieniu przechodzi sama do następnej.
+function biezacaPoz(st){ return st.lin.find(x => x.l.sku && x.ile < x.l.ilosc) || st.lin.find(x => !x.l.sku) || null; }
+let celOst = '';
 function renderPackAlert(){
-  const s = S(); const el = $('alertPack');
-  if(!s.pack.length && !s.pl){ el.hidden = true; return; }
-  el.hidden = false;
-  const st = stanSesji(s); const nm = s.pl ? '<b>'+esc(s.nazwa)+'</b> · ' : '';
-  const nx = st.komplet && s.pl ? nastepnaPL() : null;
-  const btn = nx ? '<button class="btn small ok" id="btnNast">Następna ›</button>' : ST.pl.dane ? '<button class="btn small" id="btnListy">Listy</button>' : '';
-  const pasek = (kl, txt, styl) => `<div class="alert ${kl}"${styl ? ' style="'+styl+'"' : ''}><span class="t">${txt}</span>${btn}</div>`;
-  const bl = blokadaPL(s);
-  if(bl) el.innerHTML = pasek('bad', nm+'⚠ '+esc(bl));
-  else if(st.zaDuzo.length){ const x = st.zaDuzo[0]; el.innerHTML = pasek('bad', nm+`⚠ ZA DUŻO: jest ${x.ile}, miało być ${x.l.ilosc} ${jedn(x.l)} · ${esc(x.l.nazwa)}${x.l.lot?' LOT '+esc(x.l.lot):''}`); }
-  else if(st.poza.length) el.innerHTML = pasek('warn', nm+`⚠ Poza listą (${st.poza.length}): ${esc(st.poza[st.poza.length-1].nazwa)}`);
-  else if(st.komplet) el.innerHTML = pasek('ok', nm+`✓ Komplet: ${s.pack.length} poz., ${st.jest} ${s.pack.every(l=>l.jedn==='szt')?'szt.':'op.'}`);
-  else if(!s.pack.length) el.innerHTML = pasek('warn', nm+'Lista bez pozycji');
-  else { const x = st.lin.find(x => x.l.sku && x.ile < x.l.ilosc) || st.lin.find(x => !x.l.sku);
-    el.innerHTML = pasek('warn', nm + (x.l.sku ? `${x.ile}/${x.l.ilosc} ${jedn(x.l)} · ${esc(x.l.nazwa)}` : `⚠ bez SKU: ${esc(x.l.nazwa_zam||x.l.nazwa)} – zeskanuj, przypiszę`) + ` · OK ${st.lin.filter(y => y.l.sku && y.ile===y.l.ilosc).length}/${s.pack.length}`, 'font-weight:600'); }
-  const bn = $('btnNast'); if(bn) bn.onclick = () => aktywujPL(nx.l, nx.dzien);
-  const bli = $('btnListy'); if(bli) bli.onclick = otworzListy;
+  const s = S(); const el = $('alertPack'); el.hidden = false;
+  const listyBtn = ST.pl.dane ? '<button class="btn small" id="btnListy">Listy</button>' : '';
+  const ramka = (kl, gora, srodek, klucz) => { const nowa = klucz && celOst && klucz!==celOst && kl!=='bad';
+    el.innerHTML = `<div class="cel ${kl}${nowa ? ' nowa' : ''}"><div class="gora">${gora}</div><div class="srodek">${srodek}</div></div>`; celOst = klucz || ''; };
+  const wiaz = nx => { const bn = $('btnNast'); if(bn) bn.onclick = () => aktywujPL(nx.l, nx.dzien); const bli = $('btnListy'); if(bli) bli.onclick = otworzListy; };
+  if(!s.pack.length){
+    ramka('neutral', `<span class="lst">${esc(s.nazwa)}</span>${listyBtn}`, `<div class="co"><div class="nz">${s.pl ? 'Lista bez pozycji' : 'Brak pack listy'}</div><div class="dod">${ST.pl.dane ? 'Wybierz listę: „Listy”' : 'Wczytaj pack listy w zakładce Pack lista'}</div></div>`, '');
+    return wiaz(null);
+  }
+  const st = stanSesji(s), bl = blokadaPL(s);
+  const nOk = st.lin.filter(y => y.l.sku && y.ile===y.l.ilosc).length;
+  const gora = (extra) => `<span class="lst">${esc(s.nazwa)} · poz. ${Math.min(nOk + 1, s.pack.length)}/${s.pack.length}</span>${extra || listyBtn}`;
+  if(bl){ ramka('bad', gora(), `<div class="co"><div class="nz">⚠ ${esc(bl)}</div><div class="dod">Nie pakuj tej listy</div></div>`, ''); return wiaz(null); }
+  if(st.zaDuzo.length){ const x = st.zaDuzo[0];
+    ramka('bad', gora(), `<div class="co"><div class="nz">ZA DUŻO: ${esc(x.l.nazwa)}</div><div class="dod">Odłóż ${x.ile - x.l.ilosc} ${jedn(x.l)} · „Cofnij ostatni skan”</div></div><div class="ile">${x.ile}/${x.l.ilosc}<small>${jedn(x.l)}</small></div>`, ''); return wiaz(null); }
+  if(st.poza.length){ const r0 = st.poza[st.poza.length-1];
+    ramka('bad', gora(), `<div class="co"><div class="nz">Nie ma na liście: ${esc(r0.nazwa)}</div><div class="dod">Odłóż · „Cofnij ostatni skan”</div></div>`, ''); return wiaz(null); }
+  if(st.komplet){ const nx = s.pl ? nastepnaPL() : null;
+    ramka('ok', `<span class="lst">${esc(s.nazwa)} · ${s.pack.length} poz.</span>${listyBtn}`,
+      nx ? `<div class="co"><div class="nz">✓ Komplet</div><button class="btn primary duzy" id="btnNast">Następna lista: ${esc(nx.l.nazwa)} ›</button></div>`
+         : `<div class="co"><div class="nz">✓ Komplet</div><div class="dod">${s.pl ? 'Wszystkie listy dnia gotowe' : st.jest+' '+(s.pack.every(l=>l.jedn==='szt')?'szt.':'op.')}</div></div>`, 'komplet');
+    return wiaz(nx);
+  }
+  const x = biezacaPoz(st);
+  if(!x.l.sku){ ramka('warn', gora(), `<div class="co"><div class="nz">${esc(x.l.nazwa_zam || x.l.nazwa)}</div><div class="dod">⚠ bez SKU – zeskanuj produkt, zapytam o przypisanie</div></div><div class="ile">0/${x.l.ilosc}<small>${jedn(x.l)}</small></div>`, 'bez|'+st.lin.indexOf(x)); return wiaz(null); }
+  const wym = [x.l.lot ? 'LOT '+x.l.lot : '', x.l.exp ? 'EXP '+miesiac(x.l.exp) : '', x.l.uwaga || ''].filter(Boolean).join(' · ');
+  ramka('warn', gora(), `<div class="co"><div class="nz">${esc(x.l.nazwa)}</div><div class="dod">${esc(wym || x.l.sku)}</div></div><div class="ile">${x.ile}/${x.l.ilosc}<small>${jedn(x.l)}</small></div>`, 'poz|'+st.lin.indexOf(x));
+  wiaz(null);
+}
+function renderPozycje(){ // ekran skanowania bez kroku LOT/EXP: lista pozycji z postępem (bez przycisków)
+  const s = S(), st = stanSesji(s), b = biezacaPoz(st);
+  return `<div class="krok">Pozycje listy</div><div class="pozycje">${st.lin.map(x => { const kl = !x.l.sku ? '' : x.ile > x.l.ilosc ? 'zle' : x.ile===x.l.ilosc ? 'zrob' : '';
+    return `<div class="p ${kl}${x===b ? ' akt' : ''}"><span class="n">${x.ile===x.l.ilosc && x.l.sku ? '✓ ' : x===b ? '▶ ' : ''}${esc(x.l.sku ? x.l.nazwa : '⚠ '+(x.l.nazwa_zam||x.l.nazwa))}</span><span class="c">${x.ile}/${x.l.ilosc} ${jedn(x.l)}</span></div>`; }).join('')}</div>`;
 }
 function grupuj(skany){
   const m = new Map();
@@ -1374,9 +1409,9 @@ function bind(){
   $('btnKlatka').onclick = zapiszKlatke;
   $('btnOdswiez').onclick = () => odswiezDo(String(Date.now()));
   $('btnLatarka').onclick = async () => { try{ const on = !($('btnLatarka').dataset.on==='1'); await track.applyConstraints({advanced:[{torch:on}]}); $('btnLatarka').dataset.on = on?'1':'0'; }catch(e){ toast('Latarka niedostępna'); } };
-  const reczny = () => { const v = $('reczny').value.trim(); if(!v) return; $('reczny').value=''; if(/^SPKLUCZ:/.test(v)){ ustawKlucz(v); return; } const p = parseGS1(v); if(p.gtin || p.kod_artykulu || krok()!=='PRODUKT') onKod(v, 'recznie'); else { const r = szukaj(v); if(r.length===1) ustawPending(r[0].sku, r[0].poziom, {raw:v}, 'recznie'); else otworzPicker({tytul:'Wybierz produkt', filtr:v, zrodlo:'recznie', parsed:{raw:v}}); } };
+  const reczny = () => { const v = $('reczny').value.trim(); if(!v) return; $('reczny').value=''; if(!/^SPKLUCZ:/.test(v)) pokaz('skan'); if(/^SPKLUCZ:/.test(v)){ ustawKlucz(v); return; } const p = parseGS1(v); if(p.gtin || p.kod_artykulu || krok()!=='PRODUKT') onKod(v, 'recznie'); else { const r = szukaj(v); if(r.length===1) ustawPending(r[0].sku, r[0].poziom, {raw:v}, 'recznie'); else otworzPicker({tytul:'Wybierz produkt', filtr:v, zrodlo:'recznie', parsed:{raw:v}}); } };
   $('btnReczny').onclick = reczny; $('reczny').addEventListener('keydown', e => { if(e.key==='Enter'){ e.preventDefault(); reczny(); } });
-  $('btnZListy').onclick = () => otworzPicker({tytul:'Wybierz produkt', zrodlo:'recznie', parsed:{raw:''}});
+  $('btnZListy').onclick = () => { pokaz('skan'); otworzPicker({tytul:'Wybierz produkt', zrodlo:'recznie', parsed:{raw:''}}); };
   $('btnCofnij').onclick = () => { const s=S(); if(pending){ pending=null; render(); return; } const r = s.skany.pop(); if(r){ save(); toast('Cofnięto: '+r.nazwa); } render(); };
   $('btnSesja').onclick = () => ST.pl.dane ? otworzListy() : pokaz('wiecej');
   $('btnPackWczytaj').onclick = () => pobierzPL(false);
