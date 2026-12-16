@@ -285,6 +285,12 @@ button.pl.wyl{opacity:.55}
     </div>
     <p class="small muted" style="margin:8px 0 0">CSV: separator „;”, UTF-8, daty ISO (RRRR-MM-DD). Na iPhonie otwiera się arkusz udostępniania (Pliki, Mail, AirDrop).</p>
   </div>
+  <div class="card"><h2>Remanent (spis z natury)</h2>
+    <p class="small muted" style="margin:0 0 8px">Jedna strefa (regał, półka, pomieszczenie) = jedna sesja. Skanujesz jak zwykle: kod, LOT, EXP. Ilość dla całego LOT-u wpiszesz w zakładce Lista („Ilość”). Po każdej strefie zapisz CSV.</p>
+    <div class="row"><button class="btn primary" id="btnRemNowa">Nowa strefa</button><button class="btn" id="btnRemCsv">CSV: remanent (wszystkie strefy)</button></div>
+    <div id="remStrefy" class="small" style="margin-top:8px"></div>
+    <details style="margin-top:8px"><summary id="remBrakTytul">Jeszcze niepoliczone</summary><div id="remBrak" class="small"></div></details>
+  </div>
   <div class="card"><h2>Sesje (zamówienia)</h2><div id="sesjeLista"></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="btnNowaSesja">Nowa sesja</button><button class="btn" id="btnZmienNazwe">Zmień nazwę</button><button class="btn danger" id="btnUsunSesje">Usuń sesję</button></div>
   </div>
@@ -323,11 +329,11 @@ button.pl.wyl{opacity:.55}
 </nav>
 </div>
 
-<script src="products.js?v=11"></script>
+<script src="products.js?v=12"></script>
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '11';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '12';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -346,6 +352,7 @@ function init(){
   ST.pl = Object.assign({klucz:'', dane:null, dzien:'', pobranoMs:0, blad:''}, ST.pl||{});
   ST.pl.ukryte = ST.pl.ukryte || {};   // id listy → dzień: listy usunięte z narzędzia (plik z Maca nadal je zawiera)   // pack listy dnia z repo (zaszyfrowane)
   ST.mapPoz = ST.mapPoz || {};         // nazwa pozycji z zamówienia → SKU (przypisane na telefonie)
+  ST.remZero = ST.remZero || {};       // remanent: SKU → czas oznaczenia „brak na stanie (0)”
   ST.kartonSku = ST.kartonSku || {};   // SKU → ostatnio podana liczba opakowań w kartonie (podpowiedź dla nowego LOT-u)   // pamięć: REF|LOT → EXP (data z nadruku podawana raz na LOT)
   if(!ST.aktualna || !ST.sesje[ST.aktualna]) nowaSesja(domyslnaNazwa());
 }
@@ -887,9 +894,10 @@ function renderLista(){
     let pill = '';
     if(s.pack.length){ const l = s.pack.find(l => pasuje(l, g)); if(!l) pill = '<span class="pill warn">poza listą</span>'; else { const ile = licz(l); pill = ile>l.ilosc ? `<span class="pill bad">za dużo ${ile}/${l.ilosc}</span>` : ile===l.ilosc ? `<span class="pill ok">OK ${ile}/${l.ilosc}</span>` : `<span class="pill neutral">${ile}/${l.ilosc}</span>`; } }
     d.innerHTML = `<div style="min-width:0"><div class="nazwa">${esc(g.nazwa)} ${pill}</div><div class="meta">${esc(g.sku)} · LOT ${esc(g.lot||'—')} · EXP ${esc(g.exp||'—')}${g.poziom!=='opakowanie'?' · '+esc(g.poziom):''}</div></div><div class="ile">${g.ilosc}</div>
-      <div class="akcje"><button class="btn" data-a="minus">−1</button><button class="btn" data-a="plus">+1</button><button class="btn" data-a="edit">LOT/EXP</button><button class="btn danger" data-a="del">Usuń</button></div>`;
+      <div class="akcje"><button class="btn" data-a="minus">−1</button><button class="btn" data-a="plus">+1</button><button class="btn" data-a="qty">Ilość</button><button class="btn" data-a="edit">LOT/EXP</button><button class="btn danger" data-a="del">Usuń</button></div>`;
     d.querySelector('[data-a=minus]').onclick = () => { const id = g.ids[g.ids.length-1]; s.skany = s.skany.filter(r=>r.id!==id); save(); render(); };
     d.querySelector('[data-a=plus]').onclick = () => { const r = s.skany.find(r=>r.id===g.ids[g.ids.length-1]); s.skany.push(Object.assign({}, r, {id:uid(), czas:teraz(), zrodlo:'recznie', kod_surowy:''})); save(); render(); };
+    d.querySelector('[data-a=qty]').onclick = () => prompt2('Ile razem ('+(g.poziom==='sztuka'?'sztuk':'opakowań')+'): '+g.nazwa+(g.lot?' · LOT '+g.lot:''), g.ilosc, v => ustawIloscGrupy(s, g, v));
     d.querySelector('[data-a=edit]').onclick = () => prompt2('LOT ; EXP dla całej grupy', (g.lot||'')+' ; '+(g.exp||''), v => { const [lot, exp] = v.split(';').map(x=>(x||'').trim()); s.skany.forEach(r => { if(g.ids.includes(r.id)){ r.lot = lot.toUpperCase(); r.exp = parseDate(exp)||exp; } }); save(); render(); });
     d.querySelector('[data-a=del]').onclick = () => confirm2('Usunąć '+g.ilosc+' opak. '+g.nazwa+'?', () => { s.skany = s.skany.filter(r=>!g.ids.includes(r.id)); save(); render(); });
     el.appendChild(d);
@@ -915,7 +923,40 @@ function renderPack(){
     else if(b.dataset.a==='map') b.onclick = () => otworzPicker({tytul:'Który to produkt?', parsed:{raw:s.pack[i].nazwa_zam||''}, filtr:'', onWybor:p => { przypisz(s.pack[i], p); render(); }});
     else b.onclick = () => prompt2('Ilość ('+jedn(s.pack[i])+')', s.pack[i].ilosc, v => { const n=parseInt(v,10); if(n>0){ s.pack[i].ilosc=n; s.pack[i].recznaIlosc=true; save(); render(); } }); });
 }
+/* ======================= REMANENT ======================= */
+function ustawIloscGrupy(s, g, v){ // ilość wpisana ręcznie dla grupy produkt+LOT+EXP: jeden rekord zamiast wielu skanów
+  const n = parseInt(String(v).trim(), 10); if(!(n >= 0) || String(v).trim()==='') return toast('Podaj liczbę');
+  const wz = s.skany.find(r => r.id===g.ids[0]); if(!wz) return;
+  s.skany = s.skany.filter(r => !g.ids.includes(r.id));
+  if(n > 0) s.skany.push(Object.assign({}, wz, {id:uid(), czas:teraz(), poziom: g.poziom==='sztuka' ? 'sztuka' : 'opakowanie', ilosc:n, zrodlo:'ilosc_recznie', kod_surowy:''}));
+  save(); render(); toast(n > 0 ? 'Ustawiono: '+n : 'Usunięto grupę');
+}
+const sesjeRem = () => Object.values(ST.sesje).filter(s => s.rem).sort((a,b) => a.utworzono.localeCompare(b.utworzono));
+function nowaStrefa(nazwa){ const id = nowaSesja('Remanent: '+nazwa); ST.sesje[id].rem = {strefa:nazwa, dzien:dzisISO()}; save(); return id; }
+function policzoneRem(){ const m = {}; sesjeRem().forEach(s => s.skany.forEach(r => { m[r.sku] = (m[r.sku]||0) + r.ilosc; })); return m; }
+function niepoliczoneRem(){ const m = policzoneRem(), z = ST.remZero || {}; return DB.produkty.filter(p => p.sprzedawany && !(p.sku in m) && !z[p.sku]).sort((a,b) => a.nazwa.localeCompare(b.nazwa,'pl')); }
+function csvRemanent(){
+  const h = ['dzien_spisu','strefa','sku','nazwa','marka','poziom','lot','exp','ilosc','szt_w_opak','ilosc_szt','skanow','wpisane_recznie','pierwszy_skan','ostatni_skan'];
+  const W = [h.join(';')];
+  sesjeRem().forEach(s => grupuj(s.skany).forEach(g => { const rs = s.skany.filter(r => g.ids.includes(r.id)); const cz = rs.map(r => czasLok(r.czas)).sort();
+    W.push([s.rem.dzien, s.rem.strefa, g.sku, g.nazwa, g.marka, g.poziom==='sztuka'?'sztuka':'opakowanie', g.lot, g.exp, g.ilosc, g.szt_w_opak, sztuk(g), rs.length, rs.some(r => /recznie/.test(r.zrodlo)) ? 'tak' : 'nie', cz[0], cz[cz.length-1]].map(csvCell).join(';')); }));
+  Object.entries(ST.remZero || {}).forEach(([sku, kiedy]) => { const p = PROD[sku]; if(!p || (sku in policzoneRem())) return;
+    W.push([String(kiedy).slice(0,10), 'BRAK NA STANIE', sku, p.nazwa, p.marka, p.poziom, '', '', 0, p.szt_w_opak, 0, 0, 'tak', kiedy, kiedy].map(csvCell).join(';')); });
+  return BOM + W.join('\n') + '\n';
+}
+function renderRemanent(){
+  const rem = sesjeRem(), el = $('remStrefy'); ST.remZero = ST.remZero || {};
+  el.innerHTML = rem.length ? rem.map(s => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span class="grow">${s.id===ST.aktualna?'<b>▶ ':''}${esc(s.rem.strefa)}${s.id===ST.aktualna?'</b>':''}<span class="muted"> · ${grupuj(s.skany).length} poz. · ${s.skany.reduce((a,r)=>a+r.ilosc,0)} op./szt. · ${esc(s.rem.dzien)}</span></span><button class="btn small" data-id="${s.id}">Otwórz</button></div>`).join('') : '<div class="muted">Brak stref. Zacznij od „Nowa strefa”.</div>';
+  el.querySelectorAll('button').forEach(b => b.onclick = () => { ST.aktualna = b.dataset.id; pending = null; save(); pokaz('skan'); });
+  const br = niepoliczoneRem(), wszystkie = DB.produkty.filter(p => p.sprzedawany).length;
+  $('remBrakTytul').textContent = 'Jeszcze niepoliczone: '+br.length+' z '+wszystkie;
+  $('remBrak').innerHTML = (br.length ? br.map(p => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span class="grow">${esc(p.nazwa)}<span class="muted"> · ${esc(p.marka)}</span></span><button class="btn small" data-sku="${esc(p.sku)}">Brak (0)</button></div>`).join('') : '<div class="muted">Wszystkie sprzedawane towary mają wpis.</div>')
+    + (Object.keys(ST.remZero).length ? `<div class="row" style="margin-top:8px"><button class="btn small" id="btnRemZeroCofnij">Cofnij oznaczenia „Brak (0)”: ${Object.keys(ST.remZero).length}</button></div>` : '');
+  $('remBrak').querySelectorAll('button[data-sku]').forEach(b => b.onclick = () => { ST.remZero[b.dataset.sku] = czasLok(teraz()); save(); render(); });
+  const c = $('btnRemZeroCofnij'); if(c) c.onclick = () => confirm2('Cofnąć wszystkie oznaczenia „Brak (0)”?', () => { ST.remZero = {}; save(); render(); });
+}
 function renderWiecej(){
+  renderRemanent();
   const dni = dniSkanow(), sel = $('eksDzien'), byl = sel.value;
   sel.innerHTML = dni.length ? dni.map(d => `<option value="${d}">${etykietaDnia(d)}${d===dzisISO() ? ' (dziś)' : ''} · ${sesjeDnia(d).length}</option>`).join('') : '<option value="">brak skanów</option>';
   if(dni.includes(byl)) sel.value = byl; $('btnCsvDzien').disabled = !dni.length;
@@ -1448,6 +1489,8 @@ function bind(){
   $('btnCsvPodsum').onclick = () => { const s=S(); zapiszPlik('podsumowanie_'+slug(s.nazwa)+'.csv', csvPodsum(s)); };
   $('btnKopiujCsv').onclick = () => kopiuj(csvSkany(S()));
   $('btnKopiujJson').onclick = () => kopiuj(jsonSesji(S()));
+  $('btnRemNowa').onclick = () => prompt2('Nazwa strefy (np. Regał A, półka 2)', 'Strefa '+(sesjeRem().length+1), v => { nowaStrefa(v.trim()||('Strefa '+(sesjeRem().length+1))); pending = null; pokaz('skan'); toast('Remanent: nowa strefa'); });
+  $('btnRemCsv').onclick = () => { if(!sesjeRem().length) return toast('Brak stref remanentu'); zapiszPlik('remanent_'+dzisISO()+'.csv', csvRemanent()); };
   $('btnNowaSesja').onclick = () => prompt2('Nazwa sesji (np. numer zamówienia)', domyslnaNazwa(), v => { nowaSesja(v.trim()||domyslnaNazwa()); pending=null; render(); toast('Nowa sesja'); });
   $('btnZmienNazwe').onclick = () => prompt2('Nazwa sesji', S().nazwa, v => { if(v.trim()){ S().nazwa = v.trim(); save(); render(); } });
   $('btnUsunSesje').onclick = () => confirm2('Usunąć sesję „'+S().nazwa+'” z '+S().skany.length+' skanami?', () => { if(S().pl) return usunListyPL([ST.aktualna]); delete ST.sesje[ST.aktualna]; ST.aktualna = Object.keys(ST.sesje)[0] || null; if(!ST.aktualna) nowaSesja(domyslnaNazwa()); pending=null; save(); render(); });
@@ -1463,7 +1506,7 @@ function bind(){
   document.addEventListener('keydown', e => { if(e.key==='Escape') zamknijModal(); });
 }
 window.SKANER = {parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
-  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, csvSkanyDnia, dniSkanow, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending};
+  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, csvSkanyDnia, dniSkanow, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending, nowaStrefa, csvRemanent, niepoliczoneRem, ustawIloscGrupy, grupuj};
 init(); initDekoder(); bind(); render(); ustawWidze('');
 if(/^#klucz=/.test(location.hash)){ const k = decodeURIComponent(location.hash.slice(7)); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} ustawKlucz('SPKLUCZ:'+k.replace(/^SPKLUCZ:/,'')); }
 else if(ST.pl.klucz && Date.now() - (ST.pl.pobranoMs||0) > 10*60*1000) pobierzPL(true);

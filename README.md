@@ -92,6 +92,19 @@ produkt spoza listy, lista anulowana/wstrzymana; na zielono: komplet z przyciski
 z postępem i przycisk „Cofnij ostatni skan”. Ręczne wpisanie kodu i wybór z listy produktów są tylko w Więcej → „Ręczne
 dodanie (bez skanu)”; tam też ustawienie „Kartony bez osobnego kodu (Curea)”.
 
+## Remanent – spis z natury (od v12)
+Więcej → **Remanent**: „Nowa strefa” zakłada sesję „Remanent: <strefa>” (regał, półka, pomieszczenie). Skanowanie jak
+zwykle (kod, LOT, EXP, kartony). W zakładce Lista przycisk **„Ilość”** ustawia liczbę dla całej grupy produkt + LOT + EXP
+(jeden wpis zamiast wielu skanów; działa w każdej sesji). „Jeszcze niepoliczone” pokazuje sprzedawane towary bez wpisu
+w żadnej strefie; „Brak (0)” potwierdza, że towaru nie ma. **„CSV: remanent (wszystkie strefy)”** zapisuje
+`remanent_<dzień>.csv`: `dzien_spisu;strefa;sku;nazwa;marka;poziom;lot;exp;ilosc;szt_w_opak;ilosc_szt;skanow;wpisane_recznie;pierwszy_skan;ostatni_skan`
+(`ilosc` w jednostce towaru z Subiektu: opakowania albo sztuki). Zapisuj CSV po każdej strefie – dane są tylko w telefonie.
+
+Na Macu: `python3 bin/remanent.py raport --skany remanent_<dzień>.csv --subiekt <eksport stanu z Subiektu>.csv` tworzy
+w `MAGAZYN i FAKTURY/remanent/<dzień>/`: `spis_z_natury.csv` i `.html` (do wydruku i podpisu), `roznice.csv`
+(policzone kontra Subiekt) oraz `stan_po_remanencie.csv` (propozycja stanu z LOT/EXP). Skrypt nie zmienia
+`stan_magazyn_aktualny.csv`.
+
 ## Pack listy dnia (od v7)
 Zakładka „Pack lista” → **Wczytaj pack listy**: telefon pobiera `packlisty/packlisty.enc` z repo (API GitHuba, zawsze
 świeży plik) i odszyfrowuje go u siebie. Plik tworzy na Macu `SP AUTOMAT/bin/packlisty_skaner.py eksport` z:
