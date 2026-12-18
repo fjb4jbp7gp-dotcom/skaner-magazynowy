@@ -306,6 +306,7 @@ button.pl.wyl{opacity:.55}
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustKartony" style="width:22px;height:22px"> Kartony bez osobnego kodu (Curea): każdy skan to karton</label>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustAuto" style="width:22px;height:22px"> Ten sam produkt pod rząd: przepisz LOT/EXP z poprzedniego (bez skanowania)</label>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustDzwiek" style="width:22px;height:22px"> Dźwięk przy skanie</label>
+    <div class="row" style="align-items:center"><button class="btn small" id="btnTestDzw" style="flex:0 0 auto">Test dźwięku</button><span class="small muted" id="dzwStan"></span></div>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustWymagaj" style="width:22px;height:22px"> Wymagaj LOT i EXP (bez „Pomiń”)</label>
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustPytajKarton" style="width:22px;height:22px"> Kartony: pytaj o liczbę opakowań przy każdym kartonie (nie tylko raz na LOT)</label>
   </div>
@@ -329,11 +330,11 @@ button.pl.wyl{opacity:.55}
 </nav>
 </div>
 
-<script src="products.js?v=12"></script>
+<script src="products.js?v=13"></script>
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '12';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '13';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -1423,8 +1424,19 @@ async function zFoto(file){
 /* ======================= SYGNAŁY ======================= */
 // Cztery różne sygnały: zapis pozycji, krok przyjęty (skanuj dalej), potrzebne dane na ekranie, błąd
 let actx = null, audioOdblok = false;
-function audio(){ try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended') actx.resume(); }catch(e){ return null; } return actx; }
-function odblokujAudio(){ const a = audio(); if(!a || audioOdblok) return; try{ const b = a.createBuffer(1, 1, 22050); const z = a.createBufferSource(); z.buffer = b; z.connect(a.destination); z.start(0); audioOdblok = true; }catch(e){} }   // iOS: dźwięk działa dopiero po dotknięciu
+function audio(){ // iOS: kontekst bywa „suspended” albo „interrupted” (kamera, powrót z tła, przeładowanie) – wznawiaj zawsze, gdy nie gra
+  try{
+    if(actx && actx.state==='closed'){ actx = null; audioOdblok = false; }
+    if(!actx){ actx = new (window.AudioContext||window.webkitAudioContext)(); audioOdblok = false; actx.onstatechange = () => { if(actx && actx.state!=='running') audioOdblok = false; }; }
+    if(actx.state!=='running'){ const pr = actx.resume(); if(pr && pr.catch) pr.catch(()=>{}); }
+  }catch(e){ return null; }
+  return actx;
+}
+function odblokujAudio(){ // przy każdym dotknięciu: dopóki kontekst nie gra, ponawiaj odblokowanie (iOS wymaga gestu)
+  try{ if(navigator.audioSession && navigator.audioSession.type!=='playback') navigator.audioSession.type = 'playback'; }catch(e){}   // iOS 17+: dźwięk mimo przełącznika wyciszenia
+  const a = audio(); if(!a || (audioOdblok && a.state==='running')) return;
+  try{ const b = a.createBuffer(1, 1, 22050); const z = a.createBufferSource(); z.buffer = b; z.connect(a.destination); z.start(0); audioOdblok = true; }catch(e){}
+}
 function ton(f, t0, dl, typ, gl){ const a = actx; const o = a.createOscillator(), g = a.createGain(); o.type = typ||'sine'; o.frequency.value = f; o.connect(g); g.connect(a.destination); const t = a.currentTime + t0; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gl||0.3, t+0.012); g.gain.exponentialRampToValueAtTime(0.0001, t+dl); o.start(t); o.stop(t+dl+0.03); }
 const DZW = {
   zapis: [[880,0,.10],[1175,.10,.10],[1568,.20,.22]],                      // trzy rosnące tony – pozycja ZAPISANA
@@ -1456,7 +1468,7 @@ function toast(msg, ms){ let t = document.getElementById('toast'); if(!t){ t = d
 
 /* ======================= ZDARZENIA ======================= */
 function bind(){
-  ['touchend','click'].forEach(ev => document.addEventListener(ev, odblokujAudio, {passive:true}));
+  ['touchstart','touchend','click'].forEach(ev => document.addEventListener(ev, odblokujAudio, {passive:true, capture:true}));
   document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => pokaz(b.dataset.v));
   $('btnStartCam').onclick = startCam; $('btnStopCam').onclick = stopCam;
   $('foto').onchange = e => zFoto(e.target.files[0]);
@@ -1496,13 +1508,14 @@ function bind(){
   $('btnUsunSesje').onclick = () => confirm2('Usunąć sesję „'+S().nazwa+'” z '+S().skany.length+' skanami?', () => { if(S().pl) return usunListyPL([ST.aktualna]); delete ST.sesje[ST.aktualna]; ST.aktualna = Object.keys(ST.sesje)[0] || null; if(!ST.aktualna) nowaSesja(domyslnaNazwa()); pending=null; save(); render(); });
   $('ustAuto').onchange = e => { ST.ust.auto = e.target.checked; save(); };
   $('ustDzwiek').onchange = e => { ST.ust.dzwiek = e.target.checked; save(); };
+  $('btnTestDzw').onclick = () => { odblokujAudio(); graj('zapis'); setTimeout(() => { $('dzwStan').textContent = !ST.ust.dzwiek ? 'Dźwięk jest wyłączony w ustawieniu powyżej.' : 'Stan dźwięku: '+(actx ? actx.state : 'brak')+(actx && actx.state==='running' ? ' – jeśli nic nie słychać, sprawdź głośność multimediów.' : ''); }, 300); };
   $('ustWymagaj').onchange = e => { ST.ust.wymagaj = e.target.checked; save(); };
   $('ustPytajKarton').onchange = e => { ST.ust.pytajKarton = e.target.checked; save(); };
   $('ustKartony').onchange = e => { ST.ust.kartony = e.target.checked; save(); render(); };
   $('btnAliasyCsv').onclick = () => zapiszPlik('kody_nauczone.csv', csvAliasy());
   $('btnBackup').onclick = () => zapiszPlik('skaner_kopia_'+new Date().toISOString().slice(0,10)+'.json', JSON.stringify(ST, null, 1), 'application/json');
   $('backupPlik').onchange = e => { const f = e.target.files[0]; if(!f) return; f.text().then(t => { try{ const d = JSON.parse(t); if(!d.sesje) throw 0; confirm2('Wczytać kopię? Sesje o tych samych ID zostaną nadpisane.', () => { Object.assign(ST.sesje, d.sesje); Object.assign(ST.aliasy, d.aliasy||{}); Object.assign(ST.lotExp, d.lotExp||{}); Object.assign(ST.kartonLot, d.kartonLot||{}); Object.assign(ST.kartonSku, d.kartonSku||{}); if(d.aktualna && ST.sesje[d.aktualna]) ST.aktualna = d.aktualna; save(); render(); toast('Wczytano kopię'); }); }catch(_){ toast('To nie jest plik kopii skanera'); } }); e.target.value=''; };
-  document.addEventListener('visibilitychange', () => { if(document.hidden && camOn) stopCam(); });
+  document.addEventListener('visibilitychange', () => { if(document.hidden && camOn) stopCam(); if(!document.hidden) audioOdblok = false; });
   document.addEventListener('keydown', e => { if(e.key==='Escape') zamknijModal(); });
 }
 window.SKANER = {parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
