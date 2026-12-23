@@ -92,6 +92,15 @@ produkt spoza listy, lista anulowana/wstrzymana; na zielono: komplet z przyciski
 z postępem i przycisk „Cofnij ostatni skan”. Ręczne wpisanie kodu i wybór z listy produktów są tylko w Więcej → „Ręczne
 dodanie (bez skanu)”; tam też ustawienie „Kartony bez osobnego kodu (Curea)”.
 
+## Nadzór kamery (od v16)
+iOS potrafi oddać strumień kamery bez obrazu (czarny kadr po „Włącz kamerę”, zwykle po powrocie aplikacji z tła).
+Skaner sprawdza, czy obraz faktycznie płynie: brak klatek, stojący obraz albo kamera wstrzymana przez system przez 3 s
+→ kamera otwiera się ponownie (próba 2: te same ustawienia, próba 3: 1920×1080 zamiast 4K). Po trzech nieudanych
+próbach kamera się wyłącza z komunikatem „Kamera nie podaje obrazu (…). Zamknij skaner z przełącznika aplikacji i otwórz
+ponownie.” Idealnie czarny obraz (same zera) przez 4 s → jedno ponowne otwarcie, potem tylko podpowiedź (zasłonięty
+obiektyw nie wyłącza kamery). Start kamery nie czeka na `play()` dłużej niż 1,5 s. Przerwanie strumienia (`ended`)
+też uruchamia ponowienie. Nadzór działa tylko w widoku „Skanuj”, gdy aplikacja jest na ekranie.
+
 ## EXP wyliczany z LOT – PolyMem, Nursicare (od v15)
 LOT Ferris ma budowę `DDDRRXn` (np. `27424A2`): DDD = dzień roku produkcji, RR = rok, Xn = litera i cyfra (bez znaczenia
 dla daty). EXP = ten sam miesiąc, rok + 5, zapisywany jako ostatni dzień miesiąca (`27424A2` → produkcja 2024-09-30 →

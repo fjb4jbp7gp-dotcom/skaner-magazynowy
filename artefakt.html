@@ -320,7 +320,7 @@ button.pl.wyl{opacity:.55}
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '15';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '16';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -1344,22 +1344,69 @@ async function dekoduj(imageData){ // → [{raw, format, gs1, pos}]
   }catch(e){ return []; }
 }
 let stream = null, camOn = false, track = null, zajety = false, klatki = 0, petlaT = null;
+// Nadzór kamery (od v16): iOS potrafi oddać strumień bez obrazu (czarny kadr) – wykrywamy to i otwieramy kamerę ponownie.
+const CAM_PROBY = 3;   // 1. start, 2. ponowienie, 3. ponowienie w niższej rozdzielczości; potem komunikat
+let camProba = 0, camGen = 0, camWznawiam = false, camStart = 0, ostCT = -1, ostRVFC = -1, licznikRVFC = 0, ostObraz = 0, ostJasnosc = 0, czarnyOd = 0, czarnyRestart = false, czarnyInfo = false, playBlad = '';
+const kanJ = document.createElement('canvas'); kanJ.width = kanJ.height = 16; const kctxJ = kanJ.getContext('2d', {willReadFrequently:true});
 const kan = document.createElement('canvas'); const kctx = kan.getContext('2d', {willReadFrequently:true});
-async function startCam(){
+async function startCam(){ camProba = 0; czarnyRestart = false; czarnyInfo = false; await otworzKamere(); }
+async function otworzKamere(){
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ trybFoto('Kamera na żywo niedostępna w tym widoku.'); return; }
+  const gen = ++camGen;
   try{
-    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160}}});
-    const v = $('video'); v.srcObject = stream; try{ await v.play(); }catch(e){}
+    const wym = camProba >= 2 ? {width:{ideal:1920}, height:{ideal:1080}} : {width:{ideal:3840}, height:{ideal:2160}};
+    const s = await navigator.mediaDevices.getUserMedia({audio:false, video:Object.assign({facingMode:{ideal:'environment'}}, wym)});
+    if(gen !== camGen){ s.getTracks().forEach(t => t.stop()); return; }   // w międzyczasie kamerę wyłączono
+    stream = s;
+    const v = $('video'); v.srcObject = stream; playBlad = ''; try{ await Promise.race([v.play(), new Promise(ok => setTimeout(ok, 1500))]); }catch(e){ /* bez klatek play() potrafi nie zakończyć się nigdy – nie czekamy dłużej niż 1,5 s */ playBlad = e && e.name ? e.name : String(e); }
+    if(gen !== camGen) return;
     track = stream.getVideoTracks()[0]; camOn = true; klatki = 0;
+    camStart = ostObraz = Date.now(); ostCT = -1; ostRVFC = -1; ostJasnosc = 0; czarnyOd = 0;
+    track.addEventListener('ended', () => { if(gen === camGen && camOn) brakObrazu('strumień przerwany'); });
+    if(v.requestVideoFrameCallback){ const tik = () => { if(gen !== camGen) return; licznikRVFC++; v.requestVideoFrameCallback(tik); }; v.requestVideoFrameCallback(tik); }
     $('camOff').hidden = true; $('btnStopCam').hidden = false; $('btnKlatka').hidden = false;
     try{ const caps = track.getCapabilities ? track.getCapabilities() : {}; if(caps.torch) $('btnLatarka').hidden = false; if(caps.zoom && caps.zoom.max >= 2) $('btnZoom').hidden = false; if(caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); }catch(e){}
     try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').catch(()=>{}); }catch(e){}
-    petla();
+    clearTimeout(petlaT); petla();
   }catch(e){
-    camOn = false; trybFoto('Brak dostępu do kamery ('+(e && e.name ? e.name : e)+'). W Safari: aA → Ustawienia witryny → Kamera: Zezwól.');
+    stopCam(); trybFoto('Brak dostępu do kamery ('+(e && e.name ? e.name : e)+'). W Safari: aA → Ustawienia witryny → Kamera: Zezwól.');
   }
 }
-function stopCam(){ camOn = false; clearTimeout(petlaT); try{ stream && stream.getTracks().forEach(t => t.stop()); }catch(e){} stream = null; track = null; try{ $('video').srcObject = null; }catch(e){} $('camOff').hidden = false; $('btnStopCam').hidden = true; $('btnKlatka').hidden = true; $('btnLatarka').hidden = true; $('btnZoom').hidden = true; $('camInfo').textContent = 'Kamera wyłączona'; rysujRamki([], 1, 1); ustawWidze(''); }
+function zwolnijKamere(){ camOn = false; camGen++; clearTimeout(petlaT); try{ stream && stream.getTracks().forEach(t => t.stop()); }catch(e){} stream = null; track = null; try{ $('video').srcObject = null; }catch(e){} }
+async function brakObrazu(powod){ // kamera włączona, ale bez obrazu: otwórz ponownie, a po wyczerpaniu prób powiedz, co zrobić
+  if(camWznawiam || !camOn) return;
+  camProba++;
+  if(camProba >= CAM_PROBY){ stopCam(); sygnal('blad'); trybFoto('Kamera nie podaje obrazu ('+powod+(playBlad ? ', '+playBlad : '')+'). Zamknij skaner z przełącznika aplikacji i otwórz ponownie.'); return; }
+  camWznawiam = true; toast('Kamera bez obrazu ('+powod+') – włączam ponownie, próba '+(camProba+1)+' z '+CAM_PROBY, 2500);
+  zwolnijKamere(); const gen = camGen;
+  await new Promise(ok => setTimeout(ok, 400));
+  camWznawiam = false;
+  if(gen !== camGen) return;                    // w międzyczasie kamerę wyłączono ręcznie
+  if(document.hidden){ stopCam(); return; }
+  await otworzKamere();
+}
+function nadzorKamery(v){ // wołane z pętli co ok. 40 ms
+  const t = Date.now();
+  if(document.hidden || widok !== 'skan'){ ostObraz = t; czarnyOd = 0; return; }
+  const ruch = v.currentTime !== ostCT || licznikRVFC !== ostRVFC;
+  if(v.videoWidth && ruch && !(track && track.muted)){ ostCT = v.currentTime; ostRVFC = licznikRVFC; ostObraz = t; if(camProba && t - camStart > 8000) camProba = 0; }
+  else if(t - ostObraz > 3000){ ostObraz = t; brakObrazu(track && track.muted ? 'kamera wstrzymana przez system' : !v.videoWidth ? 'brak klatek' : 'obraz stoi'); return; }
+  if(v.videoWidth && t - ostJasnosc > 1000){ // idealnie czarny obraz (same zera) = strumień bez treści; zasłonięty obiektyw daje szum, nie zera
+    ostJasnosc = t;
+    try{
+      kctxJ.drawImage(v, 0, 0, 16, 16); const d = kctxJ.getImageData(0, 0, 16, 16).data; let mx = 0;
+      for(let i = 0; i < d.length; i += 4) mx = Math.max(mx, d[i], d[i+1], d[i+2]);
+      if(mx > 0){ czarnyOd = 0; czarnyRestart = false; czarnyInfo = false; }
+      else if(!czarnyOd) czarnyOd = t;
+      else if(t - czarnyOd > 4000){
+        czarnyOd = 0;
+        if(!czarnyRestart && camProba < CAM_PROBY - 1){ czarnyRestart = true; brakObrazu('czarny obraz'); }
+        else if(!czarnyInfo){ czarnyInfo = true; toast('Obraz z kamery jest czarny. Jeśli obiektyw nie jest zasłonięty: zamknij skaner z przełącznika aplikacji i otwórz ponownie.', 7000); }
+      }
+    }catch(e){}
+  }
+}
+function stopCam(){ camOn = false; camGen++; clearTimeout(petlaT); try{ stream && stream.getTracks().forEach(t => t.stop()); }catch(e){} stream = null; track = null; try{ $('video').srcObject = null; }catch(e){} $('camOff').hidden = false; $('btnStopCam').hidden = true; $('btnKlatka').hidden = true; $('btnLatarka').hidden = true; $('btnZoom').hidden = true; $('camInfo').textContent = 'Kamera wyłączona'; rysujRamki([], 1, 1); ustawWidze(''); }
 function trybFoto(msg){ $('camInfo').textContent = msg + ' Możesz zrobić zdjęcie etykiety.'; $('lblFoto').hidden = false; }
 function obszarWidoczny(v){ // część klatki widoczna na ekranie (wideo wypełnia kadr: object-fit cover)
   const CW = v.clientWidth || 1, CH = v.clientHeight || 1, vw = v.videoWidth, vh = v.videoHeight;
@@ -1387,6 +1434,7 @@ async function dwaPrzebiegi(v, o){
 async function petla(){
   if(!camOn) return;
   const v = $('video');
+  nadzorKamery(v); if(!camOn) return;
   if(v.readyState >= 2 && v.videoWidth && !zajety && widok==='skan' && !document.hidden){
     zajety = true;
     try{
