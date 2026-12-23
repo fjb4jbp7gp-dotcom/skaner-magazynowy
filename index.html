@@ -311,6 +311,9 @@ button.pl.wyl{opacity:.55}
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="ustPytajKarton" style="width:22px;height:22px"> Kartony: pytaj o liczbę opakowań przy każdym kartonie (nie tylko raz na LOT)</label>
   </div>
   <div class="card"><h2>Kartony: zapamiętane ilości (produkt i LOT → opakowań)</h2><div id="kartonyLista" class="small"></div></div>
+  <div class="card"><h2>Wysyłka skanów do Kontry (GitHub)</h2><div class="small muted" id="skStatus"></div>
+    <div class="row" style="margin-top:8px"><button class="btn small" id="btnSkToken">Wklej token wysyłki</button><button class="btn small" id="btnSkWyslij">Wyślij skany teraz</button></div>
+  </div>
   <div class="card"><h2>Kody nauczone (nieznane kody → produkt)</h2><div id="aliasyLista" class="small"></div>
     <div class="row" style="margin-top:8px"><button class="btn small" id="btnAliasyCsv">Eksport kody_nauczone.csv</button><button class="btn small" id="btnMapaCsv">Eksport mapowanie_pozycji.csv</button></div>
     <div id="mapaLista" class="small" style="margin-top:8px"></div>
@@ -334,7 +337,7 @@ button.pl.wyl{opacity:.55}
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '16';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '17';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -344,7 +347,7 @@ const teraz = () => new Date().toISOString().slice(0,19).replace('T',' ');
 
 let ST = null;
 function load(){ try{ const t = localStorage.getItem(KEY); if(t) return JSON.parse(t);}catch(e){} return null; }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(ST)); }catch(e){ toast('Nie udało się zapisać (pamięć przeglądarki)'); } syncDb(); }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(ST)); }catch(e){ toast('Nie udało się zapisać (pamięć przeglądarki)'); } syncDb(); planujSK(); }
 function init(){
   ST = load() || {sesje:{}, aktualna:null, aliasy:{}, lotExp:{}, ust:{auto:false, dzwiek:true, wymagaj:false}};
   ST.ust = Object.assign({auto:false, dzwiek:true, wymagaj:false, kartony:false, pytajKarton:false}, ST.ust||{});
@@ -1308,6 +1311,83 @@ function csvPodsum(s){
   return BOM + h.join(';') + '\n' + grupuj(s.skany).map(g => { const l = s.pack.find(l=>pasuje(l,g)); const ile = l?licz(l):''; const st = !s.pack.length?'':!l?'poza_lista':ile>l.ilosc?'za_duzo':ile===l.ilosc?'ok':'brakuje';
     return [s.nazwa, g.sku, g.nazwa, g.lot, g.exp, g.ilosc, g.szt_w_opak, sztuk(g), l?l.ilosc:'', st].map(csvCell).join(';'); }).join('\n') + '\n';
 }
+/* ======================= WYSYŁKA SKANÓW DO KONTRY (od v17) ======================= */
+// Skany list z ostatnich 14 dni → zaszyfrowany plik skany/skany_<urządzenie>.enc w gałęzi „skany” repozytorium skanera
+// (ten sam klucz co pack listy; gałąź osobna, żeby nie kolidować z wysyłką pack list z Maca i nie przebudowywać strony).
+// Kontra na Macu pobiera plik sama: skan = gotowe pozycje dokumentu z LOT-ami. Token: fine-grained, tylko to repozytorium,
+// uprawnienie „Contents: Read and write”; zapisany wyłącznie w pamięci tej przeglądarki.
+const SK_REPO = 'https://api.github.com/repos/fjb4jbp7gp-dotcom/skaner-magazynowy';
+const SK_GALAZ = 'skany';
+let skTrwa = false, skT = null;
+const skStan = () => (ST.sk = ST.sk || {token:'', urz:'tel'+Math.random().toString(36).slice(2,6), odciskTresc:'', wyslanoMs:0, blad:'', ile:0});
+const ub64 = u => { let t=''; for(let i=0;i<u.length;i++) t += String.fromCharCode(u[i]); return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); };
+function paczkaSkanow(){
+  const od = Date.now() - 14*86400000, sesje = [];
+  Object.values(ST.sesje).forEach(s => {
+    if(!s.skany || !s.skany.length) return;
+    const ost = s.skany[s.skany.length-1], t = new Date(String(ost.czas||'').replace(' ','T')+'Z').getTime();
+    if(!(t >= od)) return;
+    const pack = s.pack || [], st = pack.length ? stanSesji(s) : null, m = s.pl || {};
+    sesje.push({id:s.id, nazwa:s.nazwa, dzien:dzienSkanu(ost), status: st ? statusListy(s, st) : '', pl:{zrodlo:m.zrodlo||'', nr:m.nr||'', klient:m.klient||'', dzien:m.dzien||''},
+      pozycje: grupuj(s.skany).map(g => { const l = pack.find(l => pasuje(l, g)); const ile = l ? licz(l, s) : '';
+        return {sku:g.sku, nazwa:g.nazwa, poziom:g.poziom, lot:g.lot, exp:g.exp, ilosc_opak:g.ilosc, szt_w_opak:g.szt_w_opak, ilosc_szt:sztuk(g), pack_lista_ilosc: l ? l.ilosc : '',
+          status: !pack.length ? '' : !l ? 'poza_lista' : ile>l.ilosc ? 'za_duzo' : ile===l.ilosc ? 'ok' : 'brakuje'}; })});
+  });
+  return {v:1, urzadzenie:skStan().urz, wyslano:teraz(), sesje};
+}
+async function szyfrujSK(obj, klucz){
+  const sub = crypto.subtle, te = new TextEncoder();
+  const master = await sub.importKey('raw', b64u(klucz || ST.pl.klucz), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const ek = new Uint8Array(await sub.sign('HMAC', master, te.encode('sp-packlisty-enc')));
+  const mk = new Uint8Array(await sub.sign('HMAC', master, te.encode('sp-packlisty-mac')));
+  const iv = crypto.getRandomValues(new Uint8Array(16));
+  const kaes = await sub.importKey('raw', ek, {name:'AES-CBC'}, false, ['encrypt']);
+  const ct = new Uint8Array(await sub.encrypt({name:'AES-CBC', iv}, kaes, te.encode(JSON.stringify(obj))));
+  const dane = new Uint8Array(iv.length + ct.length); dane.set(iv); dane.set(ct, iv.length);
+  const kmac = await sub.importKey('raw', mk, {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const mac = new Uint8Array(await sub.sign('HMAC', kmac, dane));
+  return {v:1, alg:'AES-256-CBC+HMAC-SHA256', wyslano:obj.wyslano, iv:ub64(iv), ct:ub64(ct), mac:ub64(mac)};
+}
+const ghSK = (metoda, sciezka, body) => fetch(SK_REPO + sciezka, {method:metoda, cache:'no-store', headers:{Accept:'application/vnd.github+json', Authorization:'Bearer '+skStan().token, 'X-GitHub-Api-Version':'2022-11-28'}, body: body ? JSON.stringify(body) : undefined});
+async function wyslijSkany(cicho){
+  const sk = skStan();
+  if(skTrwa) return;
+  if(!sk.token || !ST.pl.klucz){ if(!cicho) toast(!ST.pl.klucz ? 'Najpierw wklej klucz pack list' : 'Najpierw wklej token wysyłki'); return; }
+  if(!window.crypto || !crypto.subtle || navigator.onLine === false){ if(!cicho) toast('Brak sieci – skany wyślą się później'); return; }
+  const p = paczkaSkanow(), odc = JSON.stringify(p.sesje);
+  if(cicho && odc === sk.odciskTresc) return;
+  skTrwa = true; if(!cicho) toast('Wysyłam skany…', 8000);
+  try{
+    const env = await szyfrujSK(p), plik = '/contents/skany/skany_'+sk.urz+'.enc';
+    let r = await ghSK('GET', plik+'?ref='+SK_GALAZ), sha;
+    if(r.ok) sha = (await r.json()).sha;
+    else if(r.status === 404){   // nie ma pliku albo gałęzi – gałąź zakładamy od main
+      const g = await ghSK('GET', '/git/ref/heads/'+SK_GALAZ);
+      if(g.status === 404){
+        const m = await ghSK('GET', '/git/ref/heads/main'); if(!m.ok) throw new Error('HTTP '+m.status+' – sprawdź token');
+        const z = await ghSK('POST', '/git/refs', {ref:'refs/heads/'+SK_GALAZ, sha:(await m.json()).object.sha}); if(!z.ok) throw new Error('nie mogę założyć gałęzi (HTTP '+z.status+') – token bez prawa zapisu?');
+      } else if(!g.ok) throw new Error('HTTP '+g.status+' – sprawdź token');
+    } else throw new Error('HTTP '+r.status+(r.status===401 || r.status===403 ? ' – token nieważny albo bez uprawnień' : ''));
+    r = await ghSK('PUT', plik, {message:'skany: '+p.wyslano, content:btoa(JSON.stringify(env)), branch:SK_GALAZ, sha});
+    if(!r.ok) throw new Error('zapis nieudany (HTTP '+r.status+')');
+    sk.odciskTresc = odc; sk.wyslanoMs = Date.now(); sk.blad = ''; sk.ile = p.sesje.length;
+    if(!cicho) toast('Wysłano skany do Kontry: '+p.sesje.length+' list');
+  }catch(e){ sk.blad = String(e && e.message || e); if(!cicho) toast('Wysyłka nieudana: '+sk.blad, 6000); }
+  skTrwa = false;
+  try{ localStorage.setItem(KEY, JSON.stringify(ST)); }catch(e){}
+  rysujSK();
+}
+function planujSK(){ if(!ST || !ST.sk || !ST.sk.token) return; clearTimeout(skT); skT = setTimeout(() => wyslijSkany(true), 20000); }
+function rysujSK(){
+  const el = $('skStatus'); if(!el) return; const sk = skStan();
+  el.textContent = !sk.token ? 'Wyłączona. Wklej token, a skany będą same trafiać do Kontry na Macu (bez eksportu CSV).'
+    : 'Włączona (urządzenie '+sk.urz+'). ' + (sk.wyslanoMs ? 'Ostatnio wysłano: '+new Date(sk.wyslanoMs).toLocaleString('pl-PL')+', list: '+(sk.ile||0)+'.' : 'Jeszcze nic nie wysłano.') + (sk.blad ? ' Błąd: '+sk.blad : '');
+}
+function tokenSK(){
+  const t = prompt('Token wysyłki skanów (GitHub, fine-grained: repozytorium skaner-magazynowy, Contents: Read and write).\nPuste pole = wyłącz wysyłkę.', '');
+  if(t === null) return; const sk = skStan(); sk.token = t.trim(); sk.blad = ''; sk.odciskTresc = ''; save(); rysujSK();
+  if(sk.token) wyslijSkany(false); else toast('Wysyłka skanów wyłączona');
+}
 function csvAliasy(){ return BOM + 'kod;sku;poziom;nazwa;kiedy\n' + Object.entries(ST.aliasy).map(([k,a]) => [a.kod||k, a.sku, a.poziom, PROD[a.sku]?PROD[a.sku].nazwa:'', a.kiedy||''].map(csvCell).join(';')).join('\n') + '\n'; }
 const slug = s => String(s).replace(/ł/g,'l').replace(/Ł/g,'L').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40) || 'sesja';
 async function zapiszPlik(nazwa, tresc, typ){
@@ -1604,12 +1684,14 @@ function bind(){
   $('ustPytajKarton').onchange = e => { ST.ust.pytajKarton = e.target.checked; save(); };
   $('ustKartony').onchange = e => { ST.ust.kartony = e.target.checked; save(); render(); };
   $('btnAliasyCsv').onclick = () => zapiszPlik('kody_nauczone.csv', csvAliasy());
+  $('btnSkToken').onclick = tokenSK; $('btnSkWyslij').onclick = () => wyslijSkany(false); rysujSK();
+  window.addEventListener('online', () => wyslijSkany(true)); document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') wyslijSkany(true); });
   $('btnBackup').onclick = () => zapiszPlik('skaner_kopia_'+new Date().toISOString().slice(0,10)+'.json', JSON.stringify(ST, null, 1), 'application/json');
   $('backupPlik').onchange = e => { const f = e.target.files[0]; if(!f) return; f.text().then(t => { try{ const d = JSON.parse(t); if(!d.sesje) throw 0; confirm2('Wczytać kopię? Sesje o tych samych ID zostaną nadpisane.', () => { Object.assign(ST.sesje, d.sesje); Object.assign(ST.aliasy, d.aliasy||{}); Object.assign(ST.lotExp, d.lotExp||{}); Object.assign(ST.lotExpZr, d.lotExpZr||{}); Object.assign(ST.kartonLot, d.kartonLot||{}); Object.assign(ST.kartonSku, d.kartonSku||{}); if(d.aktualna && ST.sesje[d.aktualna]) ST.aktualna = d.aktualna; save(); render(); toast('Wczytano kopię'); }); }catch(_){ toast('To nie jest plik kopii skanera'); } }); e.target.value=''; };
   document.addEventListener('visibilitychange', () => { if(document.hidden && camOn) stopCam(); if(!document.hidden) audioOdblok = false; });
   document.addEventListener('keydown', e => { if(e.key==='Escape') zamknijModal(); });
 }
-window.SKANER = {parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
+window.SKANER = {paczkaSkanow, szyfrujSK, wyslijSkany, parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
   odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, csvSkanyDnia, dniSkanow, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending, expZLot, sesjeEksportuPL, sesjeDnia, nowaStrefa, csvRemanent, niepoliczoneRem, ustawIloscGrupy, grupuj};
 init(); initDekoder(); bind(); render(); ustawWidze('');
 if(/^#klucz=/.test(location.hash)){ const k = decodeURIComponent(location.hash.slice(7)); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} ustawKlucz('SPKLUCZ:'+k.replace(/^SPKLUCZ:/,'')); }
