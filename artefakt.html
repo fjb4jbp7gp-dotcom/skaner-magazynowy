@@ -320,7 +320,7 @@ button.pl.wyl{opacity:.55}
 <script src="zxing-wasm-reader.js"></script>
 <script>
 /* ======================= DANE ======================= */
-const WERSJA = '14';   // ta sama wartość co w pliku wersja.txt
+const WERSJA = '15';   // ta sama wartość co w pliku wersja.txt
 const DB = window.PRODUKTY || {produkty:[], indeks_kodow:{}};
 const PROD = {}; DB.produkty.forEach(p => PROD[p.sku] = p);
 const KEY = 'skaner-sp.v1';
@@ -335,6 +335,7 @@ function init(){
   ST = load() || {sesje:{}, aktualna:null, aliasy:{}, lotExp:{}, ust:{auto:false, dzwiek:true, wymagaj:false}};
   ST.ust = Object.assign({auto:false, dzwiek:true, wymagaj:false, kartony:false, pytajKarton:false}, ST.ust||{});
   ST.lotExp = ST.lotExp || {};
+  ST.lotExpZr = ST.lotExpZr || {};   // REF|LOT → skąd EXP (kod / z_lot_potwierdzone / recznie / recznie_niezgodne_z_lot)
   ST.kartonLot = ST.kartonLot || {};   // REF|LOT → liczba opakowań w kartonie (bywa różna między LOT-ami)
   ST.pl = Object.assign({klucz:'', dane:null, dzien:'', pobranoMs:0, blad:''}, ST.pl||{});
   ST.pl.ukryte = ST.pl.ukryte || {};   // id listy → dzień: listy usunięte z narzędzia (plik z Maca nadal je zawiera)   // pack listy dnia z repo (zaszyfrowane)
@@ -474,7 +475,29 @@ function jestProduktem(p){
   if(p.gtin && /^(EAN13|UPCA|UPCE|EAN8)$/.test(String(p.format||'').toUpperCase().replace(/[-_ ]/g,''))) return true;
   return kandydaci(p).length > 0;   // goły numer lub tekst tylko wtedy, gdy znamy go z bazy / kodów nauczonych
 }
-function expZPamieci(){ if(pending && pending.lot && !pending.exp){ const e = ST.lotExp[kluczLot(pending.sku, pending.lot)]; if(e){ pending.exp = e; pending.expZPamieci = true; } } }
+// EXP z LOT Ferris (PolyMem, Nursicare): LOT = DDD (dzień roku) + RR (rok) + litera i cyfra, np. 27424A2 → produkcja 2024-09-30 → EXP +5 lat, ten sam miesiąc.
+function expZLot(sku, lot){
+  if(!zFerris(PROD[sku])) return '';
+  const m = /^(\d{3})(\d{2})([A-Z]\d{1,2})$/.exec(String(lot||'').trim().toUpperCase()); if(!m) return '';
+  const ddd = +m[1], rok = 2000 + +m[2], przest = (rok%4===0 && rok%100!==0) || rok%400===0;
+  if(ddd < 1 || ddd > (przest ? 366 : 365)) return '';
+  const prod = new Date(rok, 0, ddd); if(prod.getTime() > Date.now()) return '';   // produkcja z przyszłości = błędny LOT
+  const ost = new Date(rok + 5, prod.getMonth() + 1, 0);   // ostatni dzień tego samego miesiąca, rok + 5
+  return ost.getFullYear() + '-' + String(ost.getMonth()+1).padStart(2,'0') + '-' + String(ost.getDate()).padStart(2,'0');
+}
+const expWyl = () => (pending && pending.lot && !pending.exp) ? expZLot(pending.sku, pending.lot) : '';
+function ustawExp(d, zr){ pending.exp = d; pending.expZr = zr; delete pending.expKonflikt; }
+function przyjmijZnanyExp(e, zr){ // EXP z pamięci / poprzedniego skanu: przy niezgodności z wyliczeniem z LOT pytamy ponownie (chyba że niezgodność była już świadomie potwierdzona)
+  const w = expZLot(pending.sku, pending.lot);
+  if(w && miesiac(e)!==miesiac(w) && zr!=='recznie_niezgodne_z_lot'){ pending.expKonflikt = e; return false; }
+  ustawExp(e, zr || (w ? 'z_lot_potwierdzone' : 'recznie')); pending.expZPamieci = true; return true;
+}
+function expZPamieci(){ if(pending && pending.lot && !pending.exp){ const kl = kluczLot(pending.sku, pending.lot), e = ST.lotExp[kl]; if(e) przyjmijZnanyExp(e, ST.lotExpZr[kl]); } }
+function zapiszExpReczny(d, potem){ // data podana ręcznie: gdy różni się od wyliczonej z LOT – dopytaj i oznacz
+  const w = expZLot(pending.sku, pending.lot);
+  if(w && miesiac(d)!==miesiac(w)){ sygnal('uwaga'); return confirm2('Z LOT wychodzi '+miesiac(w)+', wpisano '+miesiac(d)+'. Na pewno?', () => { ustawExp(d, 'recznie_niezgodne_z_lot'); potem(); }); }
+  ustawExp(d, w && d===w ? 'z_lot_potwierdzone' : 'recznie'); potem();
+}
 const zFerris = p => !!p && (p.marka==='PolyMem' || p.marka==='Nursicare');   // case PolyMem: zawsze pytamy, ile opakowań zostało
 const pelnyKarton = p => (zFerris(p) && p.opak_w_kartonie > 0) ? p.opak_w_kartonie : 0;
 function podpowiedzIlosci(){ // skąd wziąć domyślną liczbę opakowań w kartonie
@@ -499,11 +522,11 @@ function dalej(zrodlo){ // po każdej zmianie rozpoczętej pozycji: uzupełnij z
 function zastosujLotExp(p, zrodlo){ // kod LOT / EXP dla rozpoczętej pozycji; true = coś uzupełniono
   if(!pending || p.raw===pending.raw || toLink(p.raw)) return false;
   const k = krok(); let zm = false;
-  if(p.gs1){ if(p.lot && !pending.lot){ pending.lot = p.lot; zm = true; } if(p.exp && !pending.exp){ pending.exp = p.exp; zm = true; } }
+  if(p.gs1){ if(p.lot && !pending.lot){ pending.lot = p.lot; zm = true; } if(p.exp && !pending.exp){ ustawExp(p.exp, 'kod'); zm = true; } }
   else {
     const txt = p.raw.replace(/^\][A-Za-z]\d/,'').trim();
-    if(k==='LOT'){ const d = parseDate(txt, true); if(d){ pending.exp = d; zm = true; } else if(txt.length<=30){ pending.lot = txt.replace(/^(LOT[.:]?|\(10\))\s*/i,'').trim(); zm = true; } }
-    else if(k==='EXP'){ const d = parseDate(txt); if(d && txt.toUpperCase()!==String(pending.lot).toUpperCase()){ pending.exp = d; zm = true; } }
+    if(k==='LOT'){ const d = parseDate(txt, true); if(d){ ustawExp(d, 'kod'); zm = true; } else if(txt.length<=30){ pending.lot = txt.replace(/^(LOT[.:]?|\(10\))\s*/i,'').trim(); zm = true; } }
+    else if(k==='EXP'){ const d = parseDate(txt); if(d && txt.toUpperCase()!==String(pending.lot).toUpperCase()){ ustawExp(d, 'kod'); zm = true; } }
   }
   if(zm) dalej(zrodlo||'skan');
   return zm;
@@ -521,7 +544,7 @@ function onKod(raw, zrodlo, format, gs1){
   if(jestProduktem(p)) return produktZeSkanu(p, zrodlo);
   const s = S(); const last = s.skany[s.skany.length-1]; const d = parseDate(raw, true);
   if(last && ((p.gs1 && (p.lot||p.exp)) || d) && (!last.lot || !last.exp)){   // sam LOT/EXP → uzupełnij ostatnią pozycję
-    if(p.lot && !last.lot) last.lot = p.lot.toUpperCase(); if((p.exp||d) && !last.exp) last.exp = p.exp||d;
+    if(p.lot && !last.lot) last.lot = p.lot.toUpperCase(); if((p.exp||d) && !last.exp){ last.exp = p.exp||d; last.exp_zrodlo = 'kod'; }
     save(); okFlash('Uzupełniono ostatnią pozycję: '+last.nazwa); render(); return;
   }
   nieznany(p, zrodlo);
@@ -590,9 +613,9 @@ function nieznany(p, zrodlo){
 function ustawPending(sku, poziom, p, zrodlo){
   const prod = PROD[sku];
   let pz = poziom||prod.poziom; if(ST.ust.kartony && pz==='opakowanie' && !(prod.kody && prod.kody.karton && prod.kody.karton.length)) pz = 'karton';   // tryb kartonów: tylko produkty bez osobnego kodu kartonu (Curea)
-  pending = {sku, poziom: pz, gtin: p.gtin||'', lot: p.lot||'', exp: p.exp||'', raw: p.raw||'', zrodlo: zrodlo||'skan', ilosc37: p.ilosc37||0};
+  pending = {sku, poziom: pz, gtin: p.gtin||'', lot: p.lot||'', exp: p.exp||'', raw: p.raw||'', zrodlo: zrodlo||'skan', ilosc37: p.ilosc37||0, expZr: p.exp ? 'kod' : ''};
   const s = S(); const last = s.skany[s.skany.length-1];
-  if(ST.ust.auto && last && last.sku===sku && (last.lot||last.exp)){ if(!pending.lot) pending.lot=last.lot; if(!pending.exp) pending.exp=last.exp; }
+  if(ST.ust.auto && last && last.sku===sku && (last.lot||last.exp)){ if(!pending.lot) pending.lot=last.lot; if(!pending.exp && last.exp && String(last.lot||'').toUpperCase()===String(pending.lot||'').toUpperCase()) przyjmijZnanyExp(last.exp, last.exp_zrodlo); }
   dalej(zrodlo);
 }
 function zatwierdz(zrodlo){
@@ -600,7 +623,7 @@ function zatwierdz(zrodlo){
   const prod = PROD[pending.sku];
   const ilosc = pending.poziom==='karton' ? Math.max(1, parseInt(pending.ilosc, 10) || prod.opak_w_kartonie || 1) : 1;   // karton zbiorczy = N opakowań
   const rec = {id:uid(), czas:teraz(), sku:prod.sku, nazwa:prod.nazwa, marka:prod.marka, poziom:pending.poziom, szt_w_opak:prod.szt_w_opak,
-               ilosc, lot:(pending.lot||'').toUpperCase(), exp:pending.exp||'', gtin:pending.gtin||'', zrodlo:zrodlo||pending.zrodlo||'skan', kod_surowy:pending.raw||''};
+               ilosc, lot:(pending.lot||'').toUpperCase(), exp:pending.exp||'', exp_zrodlo: pending.exp ? (pending.expZr || 'recznie') : '', gtin:pending.gtin||'', zrodlo:zrodlo||pending.zrodlo||'skan', kod_surowy:pending.raw||''};
   { const kb = kluczBlok(pending); blok[kb] = (pending.lot||'').toUpperCase(); ostatnioWidziane[kb] = Date.now(); }   // ta sama etykieta w kadrze nie liczy się drugi raz
   pending = null;
   // pozycja w sztukach (np. Allegro: 6 szt. z opakowania 15): gdy zostało mniej niż całe opakowanie – pytamy o sztuki
@@ -615,7 +638,7 @@ function zatwierdz(zrodlo){
 function zapiszRec(rec){
   const s = S(); const przed = s.pack.length ? stanSesji(s).komplet : false;
   s.skany.push(rec);
-  if(rec.lot && rec.exp) ST.lotExp[kluczLot(rec.sku, rec.lot)] = rec.exp;
+  if(rec.lot && rec.exp){ ST.lotExp[kluczLot(rec.sku, rec.lot)] = rec.exp; ST.lotExpZr[kluczLot(rec.sku, rec.lot)] = rec.exp_zrodlo || 'recznie'; }
   if(rec.poziom==='karton'){ ST.kartonSku[rec.sku] = rec.ilosc; if(rec.lot) ST.kartonLot[kluczLot(rec.sku, rec.lot)] = rec.ilosc; }
   save(); poZapisie(rec, przed); render();
 }
@@ -791,16 +814,21 @@ function renderStan(){
   const anuluj = () => { pending = null; render(); };
 
   if(kart && (k==='EXP' || k==='ILOSC')){ // karton: EXP (jeśli brak) i liczba opakowań na jednym ekranie
-    const pk = pelnyKarton(p), podp = podpowiedzIlosci(), brakExp = k==='EXP', szybkie = pk > 0 && pk <= 12;
-    el.innerHTML = `<div class="krok">Karton zbiorczy · ${esc(p.marka)}</div><div class="tytul">${pk ? 'Ile opakowań zostało w kartonie?' : 'Ile opakowań w kartonie?'}</div><div class="nazwa">${esc(p.nazwa)}</div>${opis}<div class="muted small">${pk ? 'Pełny karton: '+pk+' op. × '+p.szt_w_opak+' szt.' : podp.skad ? 'Podpowiedź: '+esc(podp.skad)+'.' : ''}${brakExp ? ' Data EXP z nadruku – raz na LOT.' : ''}</div>`;
-    ak.innerHTML = `${brakExp ? '<div class="pole-exp"><label for="expMies">EXP</label><input type="month" id="expMies"><button class="btn small" id="akBezExp">Bez EXP</button></div>' : ''}
+    const pk = pelnyKarton(p), podp = podpowiedzIlosci(), brakExp = k==='EXP', szybkie = pk > 0 && pk <= 12, wyl = brakExp ? expWyl() : '', zLot = wyl && !pending.expInna;
+    el.innerHTML = `<div class="krok">Karton zbiorczy · ${esc(p.marka)}</div><div class="tytul">${pk ? 'Ile opakowań zostało w kartonie?' : 'Ile opakowań w kartonie?'}</div><div class="nazwa">${esc(p.nazwa)}</div>${opis}<div class="muted small">${pk ? 'Pełny karton: '+pk+' op. × '+p.szt_w_opak+' szt.' : podp.skad ? 'Podpowiedź: '+esc(podp.skad)+'.' : ''}${brakExp ? (wyl ? ' Porównaj EXP z nadrukiem – raz na LOT.' : ' Data EXP z nadruku – raz na LOT.') : ''}${pending.expKonflikt ? ' <b>Zapamiętany EXP '+esc(miesiac(pending.expKonflikt))+' nie zgadza się z LOT – potwierdź ponownie.</b>' : ''}</div>`;
+    ak.innerHTML = `${!brakExp ? '' : zLot ? `<div class="pole-exp"><span class="grow"><b>EXP ${esc(miesiac(wyl))}</b>. Zgadza się z etykietą?</span><button class="btn small ${pending.expPotw ? 'ok' : 'primary'}" id="akExpZgoda">${pending.expPotw ? '✓ Potwierdzony' : 'Zgadza się'}</button><button class="btn small" id="akExpInna">Inna data</button></div>` : `<div class="pole-exp"><label for="expMies">EXP</label><input type="month" id="expMies" value="${esc(pending.expWpis||'')}"><button class="btn small" id="akBezExp">Bez EXP</button></div>`}
       ${szybkie ? `<div class="ilosci">${Array.from({length:pk}, (_,i) => i+1).map(n => `<button class="btn${n===pk ? ' primary' : ''}" data-n="${n}">${n}</button>`).join('')}</div>`
         : `<div class="pole-il"><button class="btn" id="ilMinus">−</button><input type="number" id="ilKarton" inputmode="numeric" min="1" value="${esc(podp.n)}" placeholder="opak." aria-label="Liczba opakowań w kartonie"><button class="btn" id="ilPlus">+</button><button class="btn primary" id="akIlOk">Zapisz karton</button></div>`}
       <div class="row"><button class="btn" id="akNieKarton">To jedno opakowanie</button><button class="btn danger" id="akAnuluj">Anuluj</button></div>`;
     const zapisz = n => {
       if(!(n > 0)) return toast('Podaj liczbę opakowań');
-      if(brakExp && !pending.expPominiety){ const d = parseDate($('expMies').value); if(!d){ sygnal('blad'); return toast('Najpierw wybierz miesiąc i rok EXP z nadruku', 2500); } pending.exp = d; }
-      pending.ilosc = n; pending.iloscOk = true; dalej(pending.zrodlo);
+      const koniec = () => { pending.ilosc = n; pending.iloscOk = true; dalej(pending.zrodlo); };
+      if(brakExp && !pending.expPominiety){
+        if(zLot){ if(!pending.expPotw){ sygnal('blad'); return toast('Najpierw potwierdź EXP: „Zgadza się” albo „Inna data”', 2500); } ustawExp(wyl, 'z_lot_potwierdzone'); return koniec(); }
+        const d = parseDate($('expMies').value); if(!d){ sygnal('blad'); return toast('Najpierw wybierz miesiąc i rok EXP z nadruku', 2500); }
+        return zapiszExpReczny(d, koniec);
+      }
+      koniec();
     };
     ak.querySelectorAll('.ilosci button').forEach(b => b.onclick = () => zapisz(parseInt(b.dataset.n, 10)));
     if(!szybkie){
@@ -809,6 +837,9 @@ function renderStan(){
       $('akIlOk').onclick = () => zapisz(parseInt(pole.value, 10));
       pole.addEventListener('keydown', e => { if(e.key==='Enter'){ e.preventDefault(); zapisz(parseInt(pole.value, 10)); } });
     }
+    const ez = $('akExpZgoda'); if(ez) ez.onclick = () => { pending.expPotw = true; render(); };
+    const ei = $('akExpInna'); if(ei) ei.onclick = () => { pending.expInna = true; pending.expPotw = false; render(); };
+    const em = $('expMies'); if(em) em.onchange = () => { pending.expWpis = em.value; };
     const be = $('akBezExp'); if(be) be.onclick = () => { pending.expPominiety = true; be.disabled = true; be.textContent = 'EXP pominięty'; $('expMies').disabled = true; };
     $('akNieKarton').onclick = () => { const a = pending.gtin && ST.aliasy[norm(pending.gtin)]; if(a && a.poziom==='karton'){ a.poziom = 'opakowanie'; save(); } pending.poziom = 'opakowanie'; dalej(pending.zrodlo); };
     $('akAnuluj').onclick = anuluj; krokOst = k;
@@ -818,13 +849,16 @@ function renderStan(){
   // pojedyncze opakowanie: LOT, potem EXP
   const bezKoduLot = zFerris(p) && !kart;   // pudełko PolyMem nie ma kodu LOT – LOT jest tylko nadrukiem
   const loty = k==='LOT' ? znaneLoty(pending.sku) : [];
-  el.innerHTML = `<div class="krok">${k==='LOT' ? 'Krok 2 z 3' : 'Krok 3 z 3'} · ${esc(p.marka)}</div><div class="tytul">${k==='LOT' ? (bezKoduLot ? 'Wybierz LOT tego opakowania' : 'Zeskanuj kod LOT') : 'Podaj datę ważności (EXP)'}</div><div class="nazwa">${esc(p.nazwa)}</div>${opis}${k==='LOT' && bezKoduLot ? '<div class="muted small">Na pudełku PolyMem LOT jest tylko nadrukiem. Wybierz LOT z kartonu albo wpisz z nadruku.</div>' : ''}${k==='EXP' ? '<div class="muted small">EXP jest nadrukiem przy klepsydrze (np. 2031-06).</div>' : ''}`;
+  const wyl = k==='EXP' ? expWyl() : '', zLot = wyl && !pending.expInna;
+  el.innerHTML = `<div class="krok">${k==='LOT' ? 'Krok 2 z 3' : 'Krok 3 z 3'} · ${esc(p.marka)}</div><div class="tytul">${k==='LOT' ? (bezKoduLot ? 'Wybierz LOT tego opakowania' : 'Zeskanuj kod LOT') : zLot ? 'EXP '+esc(miesiac(wyl))+'. Zgadza się z etykietą?' : 'Podaj datę ważności (EXP)'}</div><div class="nazwa">${esc(p.nazwa)}</div>${opis}${k==='LOT' && bezKoduLot ? '<div class="muted small">Na pudełku PolyMem LOT jest tylko nadrukiem. Wybierz LOT z kartonu albo wpisz z nadruku.</div>' : ''}${k==='EXP' ? '<div class="muted small">'+(zLot ? 'Data wyliczona z LOT. Porównaj z nadrukiem przy klepsydrze.' : wyl ? 'Z LOT wychodzi '+esc(miesiac(wyl))+'. Wybierz datę z nadruku.' : 'EXP jest nadrukiem przy klepsydrze (np. 2031-06).')+(pending.expKonflikt ? ' <b>Zapamiętany EXP '+esc(miesiac(pending.expKonflikt))+' nie zgadza się z LOT.</b>' : '')+'</div>' : ''}`;
   ak.innerHTML = `${loty.length ? `<div class="loty">${loty.map((x,i) => `<button class="btn" data-i="${i}"><span class="mono">LOT ${esc(x.lot)}</span><span class="small muted">EXP ${esc(miesiac(x.exp)||'?')}</span></button>`).join('')}</div>` : ''}
-    ${k==='EXP' ? '<div class="pole-exp"><label for="expMies">EXP</label><input type="month" id="expMies"><button class="btn primary" id="akExpOk">Zapisz</button></div>' : ''}
+    ${k!=='EXP' ? '' : zLot ? '<div class="row"><button class="btn primary" id="akExpZgoda">Zgadza się</button><button class="btn" id="akExpInna">Inna data</button></div>' : '<div class="pole-exp"><label for="expMies">EXP</label><input type="month" id="expMies"><button class="btn primary" id="akExpOk">Zapisz</button></div>'}
     <div class="row"><button class="btn" id="akWpisz">Wpisz ${k==='LOT' ? 'LOT' : 'pełną datę'}</button>${ST.ust.wymagaj ? '' : `<button class="btn ok" id="akPomin">Zapisz bez ${k==='LOT' ? 'LOT/EXP' : 'EXP'}</button>`}<button class="btn danger" id="akAnuluj">Anuluj</button></div>`;
-  ak.querySelectorAll('.loty button').forEach(b => b.onclick = () => { const x = loty[+b.dataset.i]; pending.lot = x.lot; if(x.exp && !pending.exp) pending.exp = x.exp; dalej('recznie'); });
-  $('akWpisz').onclick = () => prompt2(k==='LOT' ? 'LOT' : 'EXP (RRRR-MM-DD)', '', v => { if(!v.trim()) return; if(k==='LOT') pending.lot = v.trim().toUpperCase(); else pending.exp = parseDate(v)||v.trim(); dalej('recznie'); });
-  const eo = $('akExpOk'); if(eo) eo.onclick = () => { const d = parseDate($('expMies').value); if(!d) return toast('Wybierz miesiąc i rok EXP'); pending.exp = d; dalej(pending.zrodlo); };
+  ak.querySelectorAll('.loty button').forEach(b => b.onclick = () => { const x = loty[+b.dataset.i]; pending.lot = x.lot; dalej('recznie'); });   // EXP dobierze się z pamięci LOT-u (z kontrolą względem wyliczenia)
+  $('akWpisz').onclick = () => prompt2(k==='LOT' ? 'LOT' : 'EXP (RRRR-MM-DD)', '', v => { if(!v.trim()) return; if(k==='LOT'){ pending.lot = v.trim().toUpperCase(); return dalej('recznie'); } const d = parseDate(v); if(!d) return toast('Nie rozumiem daty – podaj RRRR-MM-DD'); zapiszExpReczny(d, () => dalej('recznie')); });
+  const eo = $('akExpOk'); if(eo) eo.onclick = () => { const d = parseDate($('expMies').value); if(!d) return toast('Wybierz miesiąc i rok EXP'); zapiszExpReczny(d, () => dalej(pending.zrodlo)); };
+  const ez = $('akExpZgoda'); if(ez) ez.onclick = () => { ustawExp(wyl, 'z_lot_potwierdzone'); dalej(pending.zrodlo); };
+  const ei = $('akExpInna'); if(ei) ei.onclick = () => { pending.expInna = true; render(); };
   const pm = $('akPomin'); if(pm) pm.onclick = () => { pending.lotPominiety = true; pending.expPominiety = true; dalej(pending.zrodlo); };
   $('akAnuluj').onclick = anuluj; krokOst = k;
 }
@@ -885,7 +919,7 @@ function renderLista(){
     d.querySelector('[data-a=minus]').onclick = () => { const id = g.ids[g.ids.length-1]; s.skany = s.skany.filter(r=>r.id!==id); save(); render(); };
     d.querySelector('[data-a=plus]').onclick = () => { const r = s.skany.find(r=>r.id===g.ids[g.ids.length-1]); s.skany.push(Object.assign({}, r, {id:uid(), czas:teraz(), zrodlo:'recznie', kod_surowy:''})); save(); render(); };
     d.querySelector('[data-a=qty]').onclick = () => prompt2('Ile razem ('+(g.poziom==='sztuka'?'sztuk':'opakowań')+'): '+g.nazwa+(g.lot?' · LOT '+g.lot:''), g.ilosc, v => ustawIloscGrupy(s, g, v));
-    d.querySelector('[data-a=edit]').onclick = () => prompt2('LOT ; EXP dla całej grupy', (g.lot||'')+' ; '+(g.exp||''), v => { const [lot, exp] = v.split(';').map(x=>(x||'').trim()); s.skany.forEach(r => { if(g.ids.includes(r.id)){ r.lot = lot.toUpperCase(); r.exp = parseDate(exp)||exp; } }); save(); render(); });
+    d.querySelector('[data-a=edit]').onclick = () => prompt2('LOT ; EXP dla całej grupy', (g.lot||'')+' ; '+(g.exp||''), v => { const [lot, exp] = v.split(';').map(x=>(x||'').trim()); s.skany.forEach(r => { if(g.ids.includes(r.id)){ const e = parseDate(exp)||exp, w = expZLot(r.sku, lot); if(e!==r.exp || lot.toUpperCase()!==r.lot) r.exp_zrodlo = !e ? '' : w && miesiac(e)!==miesiac(w) ? 'recznie_niezgodne_z_lot' : 'recznie'; r.lot = lot.toUpperCase(); r.exp = e; } }); save(); render(); });
     d.querySelector('[data-a=del]').onclick = () => confirm2('Usunąć '+g.ilosc+' opak. '+g.nazwa+'?', () => { s.skany = s.skany.filter(r=>!g.ids.includes(r.id)); save(); render(); });
     el.appendChild(d);
   });
@@ -923,12 +957,12 @@ function nowaStrefa(nazwa){ const id = nowaSesja('Remanent: '+nazwa); ST.sesje[i
 function policzoneRem(){ const m = {}; sesjeRem().forEach(s => s.skany.forEach(r => { m[r.sku] = (m[r.sku]||0) + r.ilosc; })); return m; }
 function niepoliczoneRem(){ const m = policzoneRem(), z = ST.remZero || {}; return DB.produkty.filter(p => p.sprzedawany && !(p.sku in m) && !z[p.sku]).sort((a,b) => a.nazwa.localeCompare(b.nazwa,'pl')); }
 function csvRemanent(){
-  const h = ['dzien_spisu','strefa','sku','nazwa','marka','poziom','lot','exp','ilosc','szt_w_opak','ilosc_szt','skanow','wpisane_recznie','pierwszy_skan','ostatni_skan'];
+  const h = ['dzien_spisu','strefa','sku','nazwa','marka','poziom','lot','exp','ilosc','szt_w_opak','ilosc_szt','skanow','wpisane_recznie','pierwszy_skan','ostatni_skan','exp_zrodlo'];
   const W = [h.join(';')];
   sesjeRem().forEach(s => grupuj(s.skany).forEach(g => { const rs = s.skany.filter(r => g.ids.includes(r.id)); const cz = rs.map(r => czasLok(r.czas)).sort();
-    W.push([s.rem.dzien, s.rem.strefa, g.sku, g.nazwa, g.marka, g.poziom==='sztuka'?'sztuka':'opakowanie', g.lot, g.exp, g.ilosc, g.szt_w_opak, sztuk(g), rs.length, rs.some(r => /recznie/.test(r.zrodlo)) ? 'tak' : 'nie', cz[0], cz[cz.length-1]].map(csvCell).join(';')); }));
+    W.push([s.rem.dzien, s.rem.strefa, g.sku, g.nazwa, g.marka, g.poziom==='sztuka'?'sztuka':'opakowanie', g.lot, g.exp, g.ilosc, g.szt_w_opak, sztuk(g), rs.length, rs.some(r => /recznie/.test(r.zrodlo)) ? 'tak' : 'nie', cz[0], cz[cz.length-1], [...new Set(rs.map(r => r.exp_zrodlo).filter(Boolean))].join('+')].map(csvCell).join(';')); }));
   Object.entries(ST.remZero || {}).forEach(([sku, kiedy]) => { const p = PROD[sku]; if(!p || (sku in policzoneRem())) return;
-    W.push([String(kiedy).slice(0,10), 'BRAK NA STANIE', sku, p.nazwa, p.marka, p.poziom, '', '', 0, p.szt_w_opak, 0, 0, 'tak', kiedy, kiedy].map(csvCell).join(';')); });
+    W.push([String(kiedy).slice(0,10), 'BRAK NA STANIE', sku, p.nazwa, p.marka, p.poziom, '', '', 0, p.szt_w_opak, 0, 0, 'tak', kiedy, kiedy, ''].map(csvCell).join(';')); });
   return BOM + W.join('\n') + '\n';
 }
 function renderRemanent(){
@@ -1230,8 +1264,8 @@ function csvMapa(){ return BOM + 'klucz;sku;uwagi\n' + Object.values(ST.mapPoz).
 const BOM = '﻿';
 const csvCell = v => { v = String(v==null?'':v); return /[;"\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
 function csvSkany(s){
-  const h = ['lp','data_czas','sesja','sku','nazwa','marka','poziom','szt_w_opak','ilosc_opak','lot','exp','gtin','zrodlo','kod_surowy'];
-  return BOM + h.join(';') + '\n' + s.skany.map((r,i) => [i+1, r.czas, s.nazwa, r.sku, r.nazwa, r.marka, r.poziom, r.szt_w_opak, r.ilosc, r.lot, r.exp, r.gtin, r.zrodlo, r.kod_surowy].map(csvCell).join(';')).join('\n') + '\n';
+  const h = ['lp','data_czas','sesja','sku','nazwa','marka','poziom','szt_w_opak','ilosc_opak','lot','exp','gtin','zrodlo','kod_surowy','exp_zrodlo'];
+  return BOM + h.join(';') + '\n' + s.skany.map((r,i) => [i+1, r.czas, s.nazwa, r.sku, r.nazwa, r.marka, r.poziom, r.szt_w_opak, r.ilosc, r.lot, r.exp, r.gtin, r.zrodlo, r.kod_surowy, r.exp_zrodlo||''].map(csvCell).join(';')).join('\n') + '\n';
 }
 // Skany wszystkich list (sesji) jednego dnia w jednym pliku: blok ZAMÓWIENIE, pod nim jego SKAN-y, pusty wiersz, następne.
 const czasLok = c => { const d = new Date(String(c||'').replace(' ','T')+'Z'); if(isNaN(d)) return c||'';   // czas skanu zapisany w UTC
@@ -1249,8 +1283,8 @@ function csvSkanyDnia(d){
     const m = s.pl || {}, st = s.pack.length ? stanSesji(s) : null;
     const sk = skanyZDnia(s, d);
     wiersz(['ZAMÓWIENIE', s.nazwa, m.zrodlo||'', m.nr||'', (m.klient||'') + (m.nick ? ' ('+m.nick+')' : ''), st ? statusListy(s, st) : '', st ? 'wydano '+st.jest+'/'+st.suma : '', 'skanów: '+sk.length + (sk.length < s.skany.length ? ' (w inne dni: '+(s.skany.length - sk.length)+')' : ''), m.dzien && m.dzien!==d ? 'lista z dnia '+m.dzien : '']);
-    wiersz(['', 'lp', 'data_czas', 'sku', 'nazwa', 'poziom', 'szt_w_opak', 'ilosc_opak', 'lot', 'exp', 'gtin', 'zrodlo']);
-    sk.forEach((r, i) => wiersz(['SKAN', i+1, czasLok(r.czas), r.sku, r.nazwa, r.poziom, r.szt_w_opak, r.ilosc, r.lot, r.exp, r.gtin, r.zrodlo]));
+    wiersz(['', 'lp', 'data_czas', 'sku', 'nazwa', 'poziom', 'szt_w_opak', 'ilosc_opak', 'lot', 'exp', 'gtin', 'zrodlo', 'exp_zrodlo']);
+    sk.forEach((r, i) => wiersz(['SKAN', i+1, czasLok(r.czas), r.sku, r.nazwa, r.poziom, r.szt_w_opak, r.ilosc, r.lot, r.exp, r.gtin, r.zrodlo, r.exp_zrodlo||'']));
     if(n < lista.length - 1) wiersz([]);
   });
   return BOM + W.join('\n') + '\n';
@@ -1509,12 +1543,12 @@ function bind(){
   $('ustKartony').onchange = e => { ST.ust.kartony = e.target.checked; save(); render(); };
   $('btnAliasyCsv').onclick = () => zapiszPlik('kody_nauczone.csv', csvAliasy());
   $('btnBackup').onclick = () => zapiszPlik('skaner_kopia_'+new Date().toISOString().slice(0,10)+'.json', JSON.stringify(ST, null, 1), 'application/json');
-  $('backupPlik').onchange = e => { const f = e.target.files[0]; if(!f) return; f.text().then(t => { try{ const d = JSON.parse(t); if(!d.sesje) throw 0; confirm2('Wczytać kopię? Sesje o tych samych ID zostaną nadpisane.', () => { Object.assign(ST.sesje, d.sesje); Object.assign(ST.aliasy, d.aliasy||{}); Object.assign(ST.lotExp, d.lotExp||{}); Object.assign(ST.kartonLot, d.kartonLot||{}); Object.assign(ST.kartonSku, d.kartonSku||{}); if(d.aktualna && ST.sesje[d.aktualna]) ST.aktualna = d.aktualna; save(); render(); toast('Wczytano kopię'); }); }catch(_){ toast('To nie jest plik kopii skanera'); } }); e.target.value=''; };
+  $('backupPlik').onchange = e => { const f = e.target.files[0]; if(!f) return; f.text().then(t => { try{ const d = JSON.parse(t); if(!d.sesje) throw 0; confirm2('Wczytać kopię? Sesje o tych samych ID zostaną nadpisane.', () => { Object.assign(ST.sesje, d.sesje); Object.assign(ST.aliasy, d.aliasy||{}); Object.assign(ST.lotExp, d.lotExp||{}); Object.assign(ST.lotExpZr, d.lotExpZr||{}); Object.assign(ST.kartonLot, d.kartonLot||{}); Object.assign(ST.kartonSku, d.kartonSku||{}); if(d.aktualna && ST.sesje[d.aktualna]) ST.aktualna = d.aktualna; save(); render(); toast('Wczytano kopię'); }); }catch(_){ toast('To nie jest plik kopii skanera'); } }); e.target.value=''; };
   document.addEventListener('visibilitychange', () => { if(document.hidden && camOn) stopCam(); if(!document.hidden) audioOdblok = false; });
   document.addEventListener('keydown', e => { if(e.key==='Escape') zamknijModal(); });
 }
 window.SKANER = {parseGS1, parseDate, kandydaci, onKod, zKlatki, dekoduj, dekodujObszar, dwaPrzebiegi, obszarWidoczny, jestProduktem, parsujPack, csvSkany, csvPodsum, stan:()=>ST, pending:()=>pending, krok, blok,
-  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, csvSkanyDnia, dniSkanow, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending, sesjeEksportuPL, sesjeDnia, nowaStrefa, csvRemanent, niepoliczoneRem, ustawIloscGrupy, grupuj};
+  odszyfrujPL, pobierzPL, stanSesji, liniePL, wierszePL, eksportDniaPL, zestawienieDniaCsv, csvSkanyDnia, dniSkanow, aktywujPL, nastepnaPL, ustawKlucz, kluczMapy, zatwierdz, ustawPending, expZLot, sesjeEksportuPL, sesjeDnia, nowaStrefa, csvRemanent, niepoliczoneRem, ustawIloscGrupy, grupuj};
 init(); initDekoder(); bind(); render(); ustawWidze('');
 if(/^#klucz=/.test(location.hash)){ const k = decodeURIComponent(location.hash.slice(7)); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} ustawKlucz('SPKLUCZ:'+k.replace(/^SPKLUCZ:/,'')); }
 else if(ST.pl.klucz && Date.now() - (ST.pl.pobranoMs||0) > 10*60*1000) pobierzPL(true);

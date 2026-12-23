@@ -92,6 +92,17 @@ produkt spoza listy, lista anulowana/wstrzymana; na zielono: komplet z przyciski
 z postępem i przycisk „Cofnij ostatni skan”. Ręczne wpisanie kodu i wybór z listy produktów są tylko w Więcej → „Ręczne
 dodanie (bez skanu)”; tam też ustawienie „Kartony bez osobnego kodu (Curea)”.
 
+## EXP wyliczany z LOT – PolyMem, Nursicare (od v15)
+LOT Ferris ma budowę `DDDRRXn` (np. `27424A2`): DDD = dzień roku produkcji, RR = rok, Xn = litera i cyfra (bez znaczenia
+dla daty). EXP = ten sam miesiąc, rok + 5, zapisywany jako ostatni dzień miesiąca (`27424A2` → produkcja 2024-09-30 →
+`2029-09-30`). Po odczycie LOT skaner pyta **„EXP 2029-09. Zgadza się z etykietą?”** – „Zgadza się” albo „Inna data”
+(wybór miesiąca; gdy różni się od wyliczonej, dopytuje „Z LOT wychodzi …, wpisano …. Na pewno?”). Przy kartonie
+potwierdzenie jest na ekranie liczby opakowań. Wyliczona data nie trafia do rekordu bez potwierdzenia. Nie wylicza się,
+gdy: inna marka, LOT nie pasuje do wzoru, dzień roku 000 / ponad 365 (366 w roku przestępnym), produkcja z przyszłości.
+EXP z kodu GS1 `(17)` ma pierwszeństwo. Potwierdzony EXP jest pamiętany dla REF + LOT (`ST.lotExp`, źródło w
+`ST.lotExpZr`); stary wpis niezgodny z wyliczeniem powoduje ponowne pytanie. Eksporty skanów i remanentu mają na końcu
+kolumnę `exp_zrodlo`: `kod`, `z_lot_potwierdzone`, `recznie`, `recznie_niezgodne_z_lot`.
+
 ## Remanent – spis z natury (od v12)
 Więcej → **Remanent**: „Nowa strefa” zakłada sesję „Remanent: <strefa>” (regał, półka, pomieszczenie). Skanowanie jak
 zwykle (kod, LOT, EXP, kartony). W zakładce Lista przycisk **„Ilość”** ustawia liczbę dla całej grupy produkt + LOT + EXP
